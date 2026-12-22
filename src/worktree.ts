@@ -105,15 +105,20 @@ export function rodarServidor(termId: string, pasta: string, comando: string, ao
   return { porta, parar };
 }
 
+/** Roda um comando de shell na pasta (local ou remota) e devolve código e saída. */
+export async function rodarComando(pasta: string, comando: string): Promise<{ code: number; stdout: string; stderr: string }> {
+  const r = remoteDe(pasta);
+  const ps = powershell(pasta);
+  return invoke<{ code: number; stdout: string; stderr: string }>("run_capture", {
+    program: ps ? "powershell" : "sh", args: ps ? ["-NoProfile", "-Command", comando] : ["-c", comando], cwd: r.path, env: null, remote: r.remote,
+  }).catch((e) => ({ code: 1, stdout: "", stderr: String(e) }));
+}
+
 /** Comando de limpeza antes de remover o worktree (FR-008). */
 export async function limparWorktree(caminho: string, raiz: string): Promise<string | null> {
   const { prep } = await carregarPreparacao(raiz);
   if (!prep.limpar) return null;
-  const r = remoteDe(caminho);
-  const ps = powershell(caminho);
-  const out = await invoke<{ code: number; stdout: string; stderr: string }>("run_capture", {
-    program: ps ? "powershell" : "sh", args: ps ? ["-NoProfile", "-Command", prep.limpar] : ["-c", prep.limpar], cwd: r.path, env: null, remote: r.remote,
-  }).catch((e) => ({ code: 1, stdout: "", stderr: String(e) }));
+  const out = await rodarComando(caminho, prep.limpar);
   return out.code === 0 ? null : (out.stderr || out.stdout).trim().split("\n").slice(-3).join(" ") || "A limpeza falhou.";
 }
 

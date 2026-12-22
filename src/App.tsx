@@ -1,9 +1,14 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import { Power, FolderOpen, GitBranch, Plus, SquareTerminal, GitCompareArrows, X, Server, Play, Square, Wrench, ExternalLink, Loader2, Check, AlertCircle } from "lucide-react";
+import { Power, FolderOpen, GitBranch, Plus, SquareTerminal, GitCompareArrows, X, Server, Play, Square, Wrench, ExternalLink, Loader2, Check, AlertCircle, Columns3 } from "lucide-react";
 import { TerminalPane, closeTerminal } from "./components/Terminal";
 import { PrepDialog } from "./components/PrepDialog";
+import { NewCompare, type NovaComparacao } from "./components/NewCompare";
+import { CompareView } from "./components/CompareView";
+import { guardarComparacoes, listarComparacoes, mudarComparacao } from "./comparar";
+import { estadoDe, nomeDoWorktree, todosPararam, ROTULO_ESTADO, type Comparacao, type Participante } from "./comparar-logic";
+import { createWorktree } from "./git";
 import { carregarPreparacao, copiarArquivos, rodarEsperando, rodarServidor } from "./worktree";
 import { worktreeInfo } from "./git";
 import type { Preparacao } from "./worktree-logic";
@@ -30,7 +35,7 @@ import { classificar, deveAvisar, montarAviso, pendencias, prefsDe, type EventoB
 import { avisar, mostrarNumero, ouvirCliques } from "./notify";
 import "./App.css";
 
-type View = "chat" | "settings" | "extensions" | "setup";
+type View = "chat" | "settings" | "extensions" | "setup" | "compare";
 
 /** Estado do rosto do Koda para uma sessão. */
 function kodaEstado(s: Session): KodaEstado {
@@ -69,6 +74,23 @@ export default function App() {
   const viewRef = useRef<View>("chat");
   viewRef.current = view;
   const [showNew, setShowNew] = useState(false);
+  // Comparações (specs/007).
+  const [comparacoes, setComparacoes] = useState<Comparacao[]>(listarComparacoes);
+  const [cmpSel, setCmpSel] = useState<string | null>(null);
+  const [cmpAviso, setCmpAviso] = useState<{ text: string; tone: "info" | "error" } | null>(null);
+  useEffect(() => {
+    if (!cmpAviso) return;
+    const t = setTimeout(() => setCmpAviso(null), cmpAviso.tone === "error" ? 15000 : 8000);
+    return () => clearTimeout(t);
+  }, [cmpAviso]);
+  const [showNewCmp, setShowNewCmp] = useState(false);
+  const cmpsRef = useRef(comparacoes);
+  cmpsRef.current = comparacoes;
+  useEffect(() => {
+    const f = () => setComparacoes(listarComparacoes());
+    window.addEventListener("koda-comparacoes", f);
+    return () => window.removeEventListener("koda-comparacoes", f);
+  }, []);
   const [home, setHome] = useState("");
   const homeRef = useRef("");
   // Limites por agente, guardados para aparecer já ao abrir o Koda (specs/005, História 4).
@@ -114,6 +136,24 @@ export default function App() {
     const s = store.current.get(id);
     if (!s) return;
     const e = classificar(ev);
+    // Sessão de uma comparação: "terminou" só avisa quando todos pararem (specs/007, FR-005).
+    const cmp = cmpsRef.current.find((c) => c.participantes.some((p) => p.cwd === s.cwd));
+    if (cmp && (e.kind === "done" || e.kind === "error")) {
+      setTimeout(() => {
+        const c = listarComparacoes().find((x) => x.id === cmp.id);
+        if (!c) return;
+        const sessaoDe = (p: Participante) => [...store.current.values()].filter((x) => x.cwd === p.cwd && p.cwd).sort((a, b) => b.updatedMs - a.updatedMs)[0];
+        const est = c.participantes.map((p) => estadoDe(p, sessaoDe(p)));
+        if (!todosPararam(est)) return;
+        const cfg2 = getSettings();
+        const prefs2 = prefsDe(cfg2.notifications, cfg2.notify);
+        const olhandoCmp = !document.hidden && document.hasFocus() && viewRef.current === "compare";
+        if (!prefs2.ligado || !prefs2.done || olhandoCmp) return;
+        const corpo = c.participantes.map((p, i) => `${adapterOf(p.engine).label}: ${ROTULO_ESTADO[est[i]].toLowerCase()}`).join(" · ");
+        avisar({ tipo: "done", localId: `cmp:${c.id}`, titulo: `Comparação · ${c.tarefa.slice(0, 50)} — todos terminaram`, corpo }, () => prefs2.sound);
+      }, 400);
+      return;
+    }
     const cfg = getSettings();
     const prefs = prefsDe(cfg.notifications, cfg.notify);
     const olhando = !document.hidden && document.hasFocus() && selectedRef.current === id && viewRef.current === "chat";
@@ -217,7 +257,8 @@ export default function App() {
   // Atalhos globais.
   useEffect(() => {
     const k = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "n") { e.preventDefault(); setShowNew(true); }
+      if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === "n") { e.preventDefault(); setShowNewCmp(true); }
+      else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "n") { e.preventDefault(); setShowNew(true); }
       if ((e.ctrlKey || e.metaKey) && e.key === ",") { e.preventDefault(); setView("settings"); }
     };
     window.addEventListener("keydown", k);
@@ -318,7 +359,7 @@ export default function App() {
     });
   }, [patch, soltarFila]);
 
-  const create = useCallback((o: NewSessionOpts) => {
+  const create = useCallback((o: NewSessionOpts, navegar = true): string => {
     // Sessão nova num projeto escondido: ele volta para a lista (specs/005).
     if (getSettings().sidebar?.escondidos?.includes(o.cwd))
       updateSettings((x) => ({ ...x, sidebar: { ...(x.sidebar ?? {}), escondidos: (x.sidebar?.escondidos ?? []).filter((c) => c !== o.cwd) } }));
@@ -329,11 +370,41 @@ export default function App() {
       model: o.model, permissionMode: o.permissionMode, unread: false,
     });
     commit();
-    setShowNew(false);
-    setSelected(id);
-    setView("chat");
+    if (navegar) {
+      setShowNew(false);
+      setSelected(id);
+      setView("chat");
+    }
     if (o.prep) preparar(id, o.prep.raiz, o.prep.prep);
+    return id;
   }, [commit, preparar]);
+
+  /** Cria o worktree de um participante, prepara e manda a tarefa (specs/007, FR-001). */
+  const lancar = useCallback(async (c: Comparacao, p: Participante) => {
+    const nome = nomeDoWorktree(c.tarefa, c.id, p, c.participantes);
+    const marcar = (f: (x: Participante) => Participante) => mudarComparacao(c.id, (x) => ({ ...x, participantes: x.participantes.map((y) => (y.id === p.id ? f(y) : y)) }));
+    marcar((x) => ({ ...x, espera: undefined, erro: undefined }));
+    const wt = await createWorktree(c.raiz, nome);
+    if (!wt.ok) { marcar((x) => ({ ...x, erro: `Não consegui criar o worktree: ${wt.error}` })); return; }
+    marcar((x) => ({ ...x, cwd: wt.path, branch: wt.branch }));
+    const prep = await carregarPreparacao(c.raiz).catch(() => null);
+    const temPrep = !!prep && (prep.prep.preparar !== "" || prep.prep.copiar.length > 0);
+    const cfg = getSettings().engines[p.engine];
+    const id = create({
+      engine: p.engine, cwd: wt.path, model: p.model || cfg.defaultModel, permissionMode: cfg.defaultMode, branch: wt.branch,
+      prep: temPrep ? { raiz: c.raiz, prep: prep!.prep } : undefined,
+    }, false);
+    send(id, c.tarefa);
+  }, [create, send]);
+
+  const comparar = useCallback((n: NovaComparacao) => {
+    const c: Comparacao = { id: crypto.randomUUID().replace(/-/g, ""), tarefa: n.tarefa, raiz: n.raiz, origem: n.origem, base: n.base, participantes: n.participantes, criadaMs: Date.now() };
+    guardarComparacoes([c, ...listarComparacoes()]);
+    setShowNewCmp(false);
+    setCmpSel(c.id);
+    setView("compare");
+    for (const p of c.participantes) if (!p.espera) lancar(c, p);
+  }, [lancar]);
 
   const answer = useCallback((id: string, requestId: string, choice: "allow" | "always" | "deny") => {
     const s = store.current.get(id);
@@ -374,7 +445,10 @@ export default function App() {
   useEffect(() => { mostrarNumero(pendencias(sessions)); }, [sessions]);
 
   // Clique no aviso: abre a sessão (FR-006).
-  useEffect(() => ouvirCliques((id) => { if (store.current.has(id)) select(id); }), [select]);
+  useEffect(() => ouvirCliques((id) => {
+    if (id.startsWith("cmp:")) { setCmpSel(id.slice(4)); setView("compare"); return; }
+    if (store.current.has(id)) select(id);
+  }), [select]);
 
   // Voltar para a janela: a sessão aberta deixa de contar como "não lida".
   useEffect(() => {
@@ -394,9 +468,19 @@ export default function App() {
         sessions={sessions} selected={selected} home={home} usos={usos} view={view}
         onSelect={select} onNew={() => setShowNew(true)} onRefresh={() => { refresh(); loadStored(); }}
         onView={(v) => setView(view === v ? "chat" : v)}
+        comparacoes={comparacoes} cmpSel={view === "compare" ? cmpSel : null}
+        onNewCmp={() => setShowNewCmp(true)} onCmp={(id) => { setCmpSel(id); setView("compare"); }}
       />
       <main className="main">
-        {view === "setup" ? (
+        {view === "compare" && comparacoes.some((c) => c.id === cmpSel) ? (
+          <CompareView
+            key={cmpSel!} c={comparacoes.find((c) => c.id === cmpSel)!} sessoes={sessions} home={home}
+            onAbrir={select} onAnswer={answer} onSend={send}
+            onChamar={(p) => { const c = listarComparacoes().find((x) => x.id === cmpSel); if (c) lancar(c, p); }}
+            onAviso={(text, tone) => setCmpAviso({ text, tone })}
+            onFechar={() => { mudarComparacao(cmpSel!, () => null); setView("chat"); }}
+          />
+        ) : view === "setup" ? (
           <AgentsSetup home={home} onClose={() => { localStorage.setItem("koda.setupVisto", "1"); setView("chat"); }} />
         ) : view === "settings" ? (
           <SettingsView home={home} onClose={() => setView("chat")} onAgents={() => setView("setup")} />
@@ -412,6 +496,8 @@ export default function App() {
             onOption={(k, v) => setOption(current.localId, k, v)}
             onNotice={(text, tone) => patch(current.localId, (x) => ({ ...x, items: [...x.items, { kind: "notice", tone, text }] }))}
             onPreparar={(raiz, p) => preparar(current.localId, raiz, p)}
+            cmp={comparacoes.find((c) => c.participantes.some((p) => p.cwd === current.cwd))}
+            onVoltarCmp={(id) => { setCmpSel(id); setView("compare"); }}
             onSeguir={() => soltarFila(current.localId, true)}
             onFecharPrep={() => patch(current.localId, (x) => ({ ...x, prep: undefined }))}
             onCancelarPrep={() => {
@@ -429,7 +515,14 @@ export default function App() {
           </div>
         )}
       </main>
-      {showNew && <NewSession home={home} onCreate={create} onClose={() => setShowNew(false)} />}
+      {showNew && <NewSession home={home} onCreate={(o) => { create(o); }} onClose={() => setShowNew(false)} />}
+      {showNewCmp && (
+        <NewCompare home={home} cwdInicial={selected ? store.current.get(selected)?.cwd : undefined}
+          onCreate={comparar} onClose={() => setShowNewCmp(false)} onAgentes={() => { setShowNewCmp(false); setView("setup"); }} />
+      )}
+      {cmpAviso && (
+        <div className={`toast cmp-toast ${cmpAviso.tone === "error" ? "bad" : "ok"}`} onClick={() => setCmpAviso(null)}>{cmpAviso.text}</div>
+      )}
     </div>
   );
 }
@@ -480,7 +573,7 @@ function usePref(key: string, init: string): [string, (v: string) => void] {
 }
 
 function Chat({
-  s, home, showThinking, onSend, onAnswer, onInterrupt, onStop, onOption, onNotice, onPreparar, onSeguir, onFecharPrep, onCancelarPrep,
+  s, home, showThinking, onSend, onAnswer, onInterrupt, onStop, onOption, onNotice, onPreparar, onSeguir, onFecharPrep, onCancelarPrep, cmp, onVoltarCmp,
 }: {
   s: Session;
   home: string;
@@ -495,6 +588,8 @@ function Chat({
   onSeguir: () => void;
   onFecharPrep: () => void;
   onCancelarPrep: () => void;
+  cmp?: Comparacao;
+  onVoltarCmp: (id: string) => void;
 }) {
   const scroller = useRef<HTMLDivElement>(null);
   const stick = useRef(true);
@@ -602,6 +697,7 @@ function Chat({
   return (
     <>
       <header className="chat-head" data-tauri-drag-region>
+        {cmp && <button className="btn sm cmp-voltar" title={`Voltar para a comparação: ${cmp.tarefa}`} onClick={() => onVoltarCmp(cmp.id)}><Columns3 size={13} /> Comparação</button>}
         <KodaFace estado={kodaEstado(s)} size={28} title={KODA_LABEL[kodaEstado(s)]} />
         <div className="chat-title">
           <h1>{s.title}</h1>
