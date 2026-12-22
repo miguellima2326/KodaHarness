@@ -27,8 +27,8 @@ O **Koda** é um app desktop feito em [Tauri 2](https://tauri.app) (Rust + React
 | **Histórico do Claude** | Abre e continua as conversas que já existem em `~/.claude/projects`. |
 | **Diffs de verdade** | Cada edição aparece como no terminal: número da linha, `−` removido, `+` adicionado e sintaxe colorida. |
 | **Permissões na conversa** | Aprovar, aprovar sempre ou negar, vendo o diff ou o comando antes. |
-| **Comandos e modelos** | Comandos `/` de cada agente com autocompletar, troca de modelo e de modo de permissão. |
-| **Plugins e MCP** | Plugins, marketplaces e servidores MCP do Claude Code numa tela só. |
+| **Comandos e modelos** | Comandos `/` de cada agente com autocompletar (no Antigravity, as skills instaladas), troca de modo de permissão e de modelo, com as versões que o próprio agente oferece (ex.: Opus 5.6, Opus 5.5, Sonnet 5.5 no Claude). |
+| **Plugins e MCP** | Plugins e marketplaces do Claude Code; servidores MCP de **todos os agentes** (listar, adicionar, remover e **Entrar** nos que pedem login), aqui ou numa máquina cadastrada. |
 | **Terminal embutido** | Terminal com abas na pasta da sessão (<kbd>Ctrl</kbd>+<kbd>'</kbd>). |
 | **Revisão de alterações** | Arquivos alterados no git com diff, **comentários por linha que voltam para o agente** e commit (<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>G</kbd>). |
 | **GitHub na sessão** | Botão **Abrir PR** (cria a branch, faz o commit com a sua identidade, envia e abre o PR), situação do PR e da esteira (✅/❌) e **"Enviar falha ao agente"** com o log do erro. Usa a [CLI do GitHub](https://cli.github.com) já logada; o merge fica sempre com você. |
@@ -66,16 +66,18 @@ Para os agentes funcionarem no Windows, instale também o [Git for Windows](http
 
 ## Agentes
 
-Instale e faça login em pelo menos um. O Koda encontra os executáveis no `PATH` e nas pastas de instalação comuns; dá para apontar outro caminho em **Configurações → Agentes**.
+O jeito mais fácil: abra a tela **Agentes prontos?** (botão 🤖 no rodapé da barra lateral; ela abre sozinha na primeira vez). Ela mostra o que está instalado e logado e tem os botões **Instalar** e **Entrar**, que rodam os comandos oficiais abaixo no terminal embutido, aqui ou numa máquina cadastrada. Senhas e chaves ficam só com o programa de cada agente.
+
+Se preferir o terminal: instale e faça login em pelo menos um. O Koda encontra os executáveis no `PATH` e nas pastas de instalação comuns; dá para apontar outro caminho em **Configurações → Agentes**.
 
 | Agente | Linux e macOS | Windows (PowerShell) | Login |
 |---|---|---|---|
 | **Claude Code** | `curl -fsSL https://claude.ai/install.sh \| bash` | `irm https://claude.ai/install.ps1 \| iex` | `claude` (assinatura Pro/Max ou API) |
 | **OpenCode** | `curl -fsSL https://opencode.ai/install \| bash` | `npm i -g opencode-ai` | `opencode auth login` (tem modelos grátis) |
 | **Codex** | `npm i -g @openai/codex @zed-industries/codex-acp` | igual | `codex login` |
-| **Antigravity** | instale o Antigravity e rode `agy install` | igual | pelo próprio Antigravity |
+| **Antigravity** | `curl -fsSL https://antigravity.google/cli/install.sh \| bash` | `irm https://antigravity.google/cli/install.ps1 \| iex` | `agy login` (versões antigas: no primeiro uso) |
 
-O Codex vem desativado por padrão: ligue em **Configurações → Agentes** depois de instalar.
+O Codex vem desativado por padrão; a tela **Agentes prontos?** liga ele sozinha quando fica pronto.
 
 ## Compilar do código-fonte
 

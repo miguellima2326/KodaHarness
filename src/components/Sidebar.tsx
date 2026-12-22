@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { ChevronDown, FolderOpen, Plus, RefreshCw, Search, GitBranch, Settings, Puzzle, Server } from "lucide-react";
+import { ChevronDown, FolderOpen, Plus, RefreshCw, Search, GitBranch, Settings, Puzzle, Server, Bot } from "lucide-react";
 import type { EngineId, Session, Usage } from "../types";
 import { adapterOf, ENGINE_ORDER } from "../engines";
 import { useSettings } from "../settings";
@@ -39,7 +39,7 @@ export function Sidebar({
   onSelect: (id: string) => void;
   onNew: () => void;
   onRefresh: () => void;
-  onView: (v: "settings" | "extensions") => void;
+  onView: (v: "settings" | "extensions" | "setup") => void;
 }) {
   const settings = useSettings();
   const [q, setQ] = useState("");
@@ -138,6 +138,7 @@ export function Sidebar({
           <div className="bar"><div className="fill" style={{ width: `${pct ?? 0}%` }} /></div>
         </div>
         <div className="foot-btns">
+          <button className={`foot-btn icon ${view === "setup" ? "sel" : ""}`} onClick={() => onView("setup")} title="Agentes prontos? (instalar e entrar)"><Bot size={15} /></button>
           <button className={`foot-btn ${view === "extensions" ? "sel" : ""}`} onClick={() => onView("extensions")}><Puzzle size={15} /> Extensões</button>
           <button className={`foot-btn ${view === "settings" ? "sel" : ""}`} onClick={() => onView("settings")}><Settings size={15} /> Configurações</button>
         </div>

@@ -786,3 +786,32 @@ textarea.pr-input { resize: vertical; font-family: var(--mono); font-size: 12px;
 .rfp-item svg { color: var(--accent); flex: none; }
 .rfp-empty { display: flex; align-items: center; gap: 8px; padding: 12px; color: var(--faint); font-size: 12.5px; }
 .rfp-path { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: 12px; align-self: center; }
+
+/* ---------- agentes prontos? ---------- */
+.foot-btn.icon { flex: 0 0 auto; padding-left: 10px; padding-right: 10px; }
+.setup-inner { max-width: 880px; }
+.setup-head { display: flex; gap: 16px; align-items: flex-start; }
+.setup-head h2 { margin: 2px 0 6px; }
+.setup-head p { margin: 0; line-height: 1.55; }
+.setup-bar { display: flex; align-items: center; gap: 10px; margin: 18px 0 12px; }
+.setup-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.setup-card { border: 1px solid var(--line); border-radius: 13px; background: var(--panel); padding: 14px; display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.setup-card.pronto { border-color: #6fcf9733; }
+.setup-card.ativo { border-color: #b6f23c80; box-shadow: 0 0 0 3px #b6f23c1c; }
+.setup-card-head { display: flex; align-items: center; gap: 10px; }
+.setup-card-title { flex: 1; display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.setup-st { display: inline-flex; align-items: center; gap: 5px; font-size: 11.5px; color: var(--faint); }
+.setup-st.pronto { color: var(--green); }
+.setup-st.falta-entrar, .setup-st.falta-adaptador { color: var(--amber); }
+.setup-det { font-size: 12px; color: var(--muted); line-height: 1.5; }
+.setup-det.warn { color: var(--amber); }
+.setup-actions { display: flex; align-items: center; gap: 8px; margin-top: auto; }
+.setup-actions code { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; color: var(--muted); padding: 4px 8px; border-radius: 6px; background: var(--bg); }
+.setup-actions .btn { white-space: nowrap; }
+.setup-term { margin-top: 14px; border: 1px solid var(--line-2); border-radius: 12px; overflow: hidden; background: var(--panel); }
+.setup-term-head { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-bottom: 1px solid var(--line); font-size: 12.5px; }
+.setup-term-head .faint { font-size: 11.5px; }
+.setup-term-body { height: 300px; display: flex; }
+.setup-term-body .term-box { flex: 1; }
+.setup-foot { display: flex; align-items: center; gap: 10px; margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--line); }
+button.link { color: var(--accent); text-decoration: underline; padding: 0; font: inherit; }
