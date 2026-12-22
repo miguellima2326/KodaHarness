@@ -97,7 +97,19 @@ export function closeTerminal(id: string) {
   terms.delete(id);
 }
 
-export function TerminalPane({ id, cwd, focus }: { id: string; cwd: string; focus?: boolean }) {
+/** O terminal está aberto e com o shell rodando? */
+export const terminalVivo = (id: string) => !!terms.get(id)?.alive;
+
+/** Digita um comando num terminal já aberto (como se a pessoa tivesse digitado). */
+export function digitar(id: string, comando: string) {
+  if (terms.get(id)?.alive) invoke("pty_write", { id, data: comando + "\r" }).catch(() => {});
+}
+
+/**
+ * `command`: digitado no shell assim que ele abre (usado por Instalar/Entrar, specs/003).
+ * Fica visível no terminal, e a pessoa pode interromper com Ctrl+C.
+ */
+export function TerminalPane({ id, cwd, focus, command }: { id: string; cwd: string; focus?: boolean; command?: string }) {
   const box = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -107,13 +119,16 @@ export function TerminalPane({ id, cwd, focus }: { id: string; cwd: string; focu
     const doFit = () => { try { t.fit.fit(); } catch { /* ainda sem tamanho */ } };
     requestAnimationFrame(() => {
       doFit();
-      if (!t.started) { t.started = true; openPty(id, t); }
+      if (!t.started) {
+        t.started = true;
+        openPty(id, t).then(() => { if (command && t.alive) invoke("pty_write", { id, data: command + "\r" }).catch(() => {}); });
+      }
       if (focus) t.term.focus();
     });
     const ro = new ResizeObserver(doFit);
     ro.observe(host);
     return () => { ro.disconnect(); if (t.el.parentElement === host) host.removeChild(t.el); };
-  }, [id, cwd, focus]);
+  }, [id, cwd, focus]); // eslint-disable-line react-hooks/exhaustive-deps
 
   return <div className="term-box" ref={box} />;
 }

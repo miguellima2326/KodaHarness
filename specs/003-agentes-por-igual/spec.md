@@ -88,6 +88,8 @@ No campo de mensagem, digitar "/" lista os comandos do agente da sessão (os emb
 - **FR-010**: Ações que um agente não oferece DEVEM ficar ocultas, com uma explicação curta.
 - **FR-011**: O campo de mensagem DEVE listar os comandos "/" do Antigravity como já faz para os outros agentes.
 - **FR-012**: Tudo DEVE funcionar no Linux, Windows e macOS, com o instalador oficial de cada sistema.
+- **FR-013** *(pedido durante a implementação)*: O seletor de modelo do Claude DEVE mostrar as versões que o CLI oferece (lista do `initialize`), não só os apelidos.
+- **FR-014** *(pedido durante a implementação)*: Servidores MCP que pedem login DEVEM ter um botão **Entrar** que abre o login oficial do agente no terminal embutido (`codex mcp login`, `opencode mcp auth`, `/mcp` no Claude).
 
 ### Entidades principais
 

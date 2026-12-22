@@ -1,5 +1,7 @@
 import { Sparkles, FilePen, Map as MapIcon, ShieldOff, Wand2 } from "lucide-react";
-import { endTurn, flush, type Adapter } from "./base";
+import { endTurn, flush, IS_WINDOWS, type Adapter } from "./base";
+import { skillsAgy } from "../agents";
+import { cacheCommands } from "../settings";
 
 /** Antigravity CLI (`agy`): stream-json próprio, com eventos `step_update`. */
 export const agy: Adapter = {
@@ -9,7 +11,7 @@ export const agy: Adapter = {
   color: "#7aa2ff",
   blurb: "CLI do Google Antigravity (modelos Gemini).",
   defaultProgram: "agy",
-  installHint: "Instale o Antigravity e rode `agy install`",
+  installHint: IS_WINDOWS ? "irm https://antigravity.google/cli/install.ps1 | iex" : "curl -fsSL https://antigravity.google/cli/install.sh | bash",
   persist: true,
   restartOnOptionChange: true,
   models: [{ id: "default", label: "Padrão", hint: "O modelo configurado no agy", icon: Sparkles }],
@@ -28,6 +30,17 @@ export const agy: Adapter = {
     else if (s.permissionMode && s.permissionMode !== "default") args.push("--mode", s.permissionMode);
     if (s.remoteId) args.push("--conversation", s.remoteId);
     return { program: cfg.program || "agy", args };
+  },
+
+  // O agy não manda a lista de comandos "/": vem das skills instaladas (specs/003, research §4).
+  onStarted(s, ctx) {
+    skillsAgy(s.cwd)
+      .then((cmds) => {
+        if (!cmds.length) return;
+        cacheCommands("agy", cmds);
+        ctx.patch((x) => ({ ...x, commands: cmds }));
+      })
+      .catch(() => {});
   },
 
   send(_s, text, ctx) {

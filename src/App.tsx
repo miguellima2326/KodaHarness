@@ -20,9 +20,11 @@ import { getSettings, parseEnv, useSettings } from "./settings";
 import type { Item, Session, SessionMeta, Usage } from "./types";
 import { pastaParaExibir, remoteDe, rotuloDaPasta } from "./remote";
 import { programaRemoto, separar, tipoDoErro } from "./remote-logic";
+import { AgentsSetup } from "./components/AgentsSetup";
+import { verificarAgentes } from "./agents";
 import "./App.css";
 
-type View = "chat" | "settings" | "extensions";
+type View = "chat" | "settings" | "extensions" | "setup";
 
 /** Estado do rosto do Koda para uma sessão. */
 function kodaEstado(s: Session): KodaEstado {
@@ -121,7 +123,14 @@ export default function App() {
 
   // Eventos dos processos.
   useEffect(() => {
-    invoke<string>("home_dir").then((h) => { setHome(h); homeRef.current = h; });
+    invoke<string>("home_dir").then((h) => {
+      setHome(h); homeRef.current = h;
+      // Primeira vez sem nenhum agente pronto: abre "Agentes prontos?" (specs/003, FR-002).
+      if (!localStorage.getItem("koda.setupVisto"))
+        verificarAgentes("local", h)
+          .then((r) => { if (!Object.values(r).some((v) => v.estado === "pronto")) setView("setup"); else localStorage.setItem("koda.setupVisto", "1"); })
+          .catch(() => {});
+    });
     refresh();
     loadStored();
     const un = listen<{ localId: string; kind: string; data: any }>("engine-event", ({ payload }) => {
@@ -292,8 +301,10 @@ export default function App() {
         onView={(v) => setView(view === v ? "chat" : v)}
       />
       <main className="main">
-        {view === "settings" ? (
-          <SettingsView home={home} onClose={() => setView("chat")} />
+        {view === "setup" ? (
+          <AgentsSetup home={home} onClose={() => { localStorage.setItem("koda.setupVisto", "1"); setView("chat"); }} />
+        ) : view === "settings" ? (
+          <SettingsView home={home} onClose={() => setView("chat")} onAgents={() => setView("setup")} />
         ) : view === "extensions" ? (
           <ExtensionsView home={home} onClose={() => setView("chat")} />
         ) : current ? (

@@ -129,7 +129,7 @@ pub fn ssh_command(target: &str, script: &str) -> Result<Command, String> {
 }
 
 /// Roda e espera no máximo `secs`; mata o processo se passar.
-fn output_timeout(mut cmd: Command, stdin: Option<String>, secs: u64) -> Result<(Option<i32>, String, String), String> {
+pub(crate) fn output_timeout(mut cmd: Command, stdin: Option<String>, secs: u64) -> Result<(Option<i32>, String, String), String> {
     cmd.stdin(if stdin.is_some() { Stdio::piped() } else { Stdio::null() })
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
@@ -177,7 +177,7 @@ T=""; command -v timeout >/dev/null 2>&1 && T="timeout 8"
 P=$($T "${SHELL:-/bin/sh}" -lic 'printf "\nKODA_PATH=%s\n" "$PATH"' </dev/null 2>/dev/null | sed -n 's/^KODA_PATH=//p' | tail -n 1)
 [ -n "$P" ] && PATH="$P"
 printf 'KODA_PATH %s\n' "$PATH"
-for p in claude codex-acp codex opencode agy git gh; do printf 'KODA_BIN %s %s\n' "$p" "$(command -v "$p" 2>/dev/null)"; done
+for p in claude codex-acp codex opencode agy git gh npm; do printf 'KODA_BIN %s %s\n' "$p" "$(command -v "$p" 2>/dev/null)"; done
 "#;
 
 /// Testa a máquina: sistema, pasta pessoal, PATH do shell interativo e programas encontrados.
