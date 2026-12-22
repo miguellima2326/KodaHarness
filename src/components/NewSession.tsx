@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
 import { invoke } from "@tauri-apps/api/core";
-import { FolderOpen, X, AlertCircle, GitBranchPlus, Laptop, Server } from "lucide-react";
+import { FolderOpen, X, AlertCircle, GitBranchPlus, Laptop, Server, Wrench } from "lucide-react";
 import { createWorktree, git } from "../git";
 import type { EngineId } from "../types";
 import { adapterOf, ENGINE_ORDER, modelOptions, modeOptions } from "../engines";
@@ -11,8 +11,11 @@ import { Select } from "./Select";
 import { RemoteFolderPicker } from "./RemoteFolderPicker";
 import { maquina, salvarMaquina } from "../remote";
 import { juntar, programaRemoto } from "../remote-logic";
+import { carregarPreparacao, raizDoRepo, salvarPreparacao, type PrepCarregada } from "../worktree";
+import type { Preparacao } from "../worktree-logic";
+import { PrepDialog } from "./PrepDialog";
 
-export interface NewSessionOpts { engine: EngineId; cwd: string; model: string; permissionMode: string; branch?: string }
+export interface NewSessionOpts { engine: EngineId; cwd: string; model: string; permissionMode: string; branch?: string; prep?: { raiz: string; prep: Preparacao } }
 
 export function NewSession({ home, onCreate, onClose }: {
   home: string;
@@ -43,6 +46,23 @@ export function NewSession({ home, onCreate, onClose }: {
   const [wtName, setWtName] = useState("");
   const [creating, setCreating] = useState(false);
   const [err, setErr] = useState("");
+  // Preparação do worktree (specs/006): mostrada antes de criar; a sugerida vira a do projeto ao confirmar.
+  const [raiz, setRaiz] = useState<string | null>(null);
+  const [prepC, setPrepC] = useState<PrepCarregada | null>(null);
+  const [prepOn, setPrepOn] = useState(localStorage.getItem("koda.preparar") !== "0");
+  const [editPrep, setEditPrep] = useState(false);
+  useEffect(() => {
+    setRaiz(null); setPrepC(null);
+    if (!(isRepo && wt)) return;
+    let vivo = true;
+    raizDoRepo(cwd).then((r) => {
+      if (!vivo || !r) return;
+      setRaiz(r);
+      carregarPreparacao(r).then((c) => vivo && setPrepC(c)).catch(() => {});
+    });
+    return () => { vivo = false; };
+  }, [cwd, isRepo, wt]);
+  const temPrep = !!prepC && (prepC.prep.preparar !== "" || prepC.prep.copiar.length > 0);
 
   useEffect(() => {
     setIsRepo(false);
@@ -61,7 +81,13 @@ export function NewSession({ home, onCreate, onClose }: {
     const r = await createWorktree(cwd, name);
     setCreating(false);
     if (!r.ok) return setErr(r.error);
-    onCreate({ engine, cwd: r.path, model, permissionMode: mode, branch: r.branch });
+    localStorage.setItem("koda.preparar", prepOn ? "1" : "0");
+    let prep: NewSessionOpts["prep"];
+    if (prepOn && raiz && prepC && temPrep) {
+      if (prepC.origem === "sugerida") await salvarPreparacao(raiz, prepC.prep, false).catch(() => {});
+      prep = { raiz, prep: prepC.prep };
+    }
+    onCreate({ engine, cwd: r.path, model, permissionMode: mode, branch: r.branch, prep });
   };
 
   useEffect(() => { setModel(cfg.defaultModel); setMode(cfg.defaultMode); }, [engine]);
@@ -156,6 +182,22 @@ export function NewSession({ home, onCreate, onClose }: {
                 placeholder="Nome da branch (opcional), ex.: validacao-email"
               />
             )}
+            {wt && raiz && (
+              <div className="wt-prep">
+                <label className="wt-prep-on">
+                  <input type="checkbox" checked={prepOn && temPrep} disabled={!temPrep} onChange={(e) => setPrepOn(e.target.checked)} />
+                  <Wrench size={13} />
+                  {!prepC ? <span className="faint">Olhando o projeto…</span> : temPrep ? (
+                    <span>
+                      Preparar:{prepC.prep.copiar.length > 0 && <> copiar <code>{prepC.prep.copiar.join(" ")}</code></>}
+                      {prepC.prep.preparar && <>{prepC.prep.copiar.length > 0 ? " e" : ""} rodar <code>{prepC.prep.preparar}</code></>}
+                      {prepC.origem === "sugerida" && <small> (sugerido pelos arquivos do projeto; confira)</small>}
+                    </span>
+                  ) : <span className="faint">Sem preparação configurada.</span>}
+                </label>
+                <button type="button" className="btn sm" onClick={() => setEditPrep(true)}>Editar</button>
+              </div>
+            )}
           </div>
         )}
         {err && <div className="notice error"><AlertCircle size={14} /> {err}</div>}
@@ -174,6 +216,10 @@ export function NewSession({ home, onCreate, onClose }: {
           </button>
         </div>
       </div>
+      {editPrep && raiz && (
+        <PrepDialog raiz={raiz} nome={raiz.split("/").pop() || raiz} onClose={() => setEditPrep(false)}
+          onSalvo={(p: Preparacao) => setPrepC((c) => ({ prep: p, origem: "koda", sugerida: c?.sugerida ?? p }))} />
+      )}
       {picker && m && <RemoteFolderPicker m={m} inicio={rpath} onClose={() => setPicker(false)} onPick={(p) => { setRpath(p); setPicker(false); }} />}
     </div>
   );

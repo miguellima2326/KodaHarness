@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ChevronRight, ChevronDown, RefreshCw, GitBranch, GitCommitHorizontal, Send, X, MessageSquare, Check, FolderGit2, Trash2, AlertTriangle } from "lucide-react";
 import type { FilePatch } from "../types";
+import { limparWorktree } from "../worktree";
 import { commitAll, fileDiff, removeWorktree, repoState, worktreeInfo, type ChangedFile, type RepoState, type WorktreeInfo } from "../git";
 import { DiffView, type LineRef } from "./Code";
 import { GithubBar } from "./GithubBar";
@@ -107,11 +108,14 @@ export function ChangesPanel({ cwd, title, refreshKey, busy, onSendReview, onClo
     if (!wt) return;
     setWtBusy(true);
     setWtErr("");
+    // Comando de limpeza do projeto antes de remover (specs/006, FR-008).
+    const falhaLimpeza = await limparWorktree(wt.path, wt.mainRoot).catch((e) => String(e));
     const r = await removeWorktree(wt, { force: wt.dirty > 0, deleteBranch: wtBranch });
     setWtBusy(false);
     if (!r.ok) return setWtErr(r.error ?? "Não consegui remover o worktree.");
     let msg = `Worktree removido: ${wt.path}.`;
     if (wtBranch && !r.branchKept) msg += ` Branch ${wt.branch} apagada.`;
+    if (falhaLimpeza) msg += ` A limpeza deu erro: ${falhaLimpeza}`;
     if (r.branchKept) msg += ` A branch ${r.branchKept} foi mantida porque ainda não entrou em nenhuma outra (apague com git branch -D se não precisar).`;
     onWorktreeRemoved(msg);
   };
