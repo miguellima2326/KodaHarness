@@ -16,7 +16,7 @@ apps="$dados/applications"
 icones="$dados/icons/hicolor"
 
 remover() {
-  rm -f "$bin_dir/koda" "$apps/koda.desktop"
+  rm -f "$bin_dir/koda" "$bin_dir/koda-dev" "$apps/koda.desktop"
   for t in 32 64 128 256 512; do rm -f "$icones/${t}x${t}/apps/koda.png"; done
   atualizar
   echo "Koda removido."
@@ -44,7 +44,14 @@ for t in "${!fonte[@]}"; do
   install -Dm644 "$raiz/src-tauri/icons/${fonte[$t]}" "$icones/${t}x${t}/apps/koda.png"
 done
 
-exec_path="koda"
+# No modo --so-icone o atalho abre o Koda em modo de desenvolvimento, por um
+# lançador que usa o shell de login (o menu nem sempre tem o PATH do terminal).
+exec_path="$bin_dir/koda-dev"
+if [ "$so_icone" = 1 ]; then
+  mkdir -p "$bin_dir"
+  printf '#!/bin/sh\nexec "${SHELL:-/bin/bash}" -lc %s\n' "'cd \"$raiz\" && exec pnpm tauri dev'" > "$bin_dir/koda-dev"
+  chmod 755 "$bin_dir/koda-dev"
+fi
 if [ "$so_icone" = 0 ]; then
   echo "Compilando o Koda (release)… isso leva alguns minutos na primeira vez."
   (cd "$raiz" && pnpm install --frozen-lockfile && pnpm tauri build --no-bundle)
@@ -66,7 +73,7 @@ StartupWMClass=koda
 Categories=Development;IDE;
 Keywords=ia;ai;agente;agent;claude;codex;opencode;terminal;git;
 EOF
-[ "$so_icone" = 1 ] && echo "NoDisplay=true" >> "$apps/koda.desktop"
+# Não usar NoDisplay: a barra do Plasma ignora atalhos ocultos e mostra só a letra "K".
 
 atualizar
 if [ "$so_icone" = 1 ]; then
