@@ -1813,6 +1813,7 @@ dependencies = [
  "tauri-plugin-opener",
  "uuid",
  "which",
+ "zbus 5.19.0",
 ]
 
 [[package]]

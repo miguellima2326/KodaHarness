@@ -78,7 +78,9 @@ export function Sidebar({
       <StatusDot s={s} />
       <EngineBadge engine={s.engine} size={15} />
       <span className="row-title">{s.title}</span>
-      <span className="row-time">{timeAgo(s.updatedMs)}</span>
+      {s.status === "waiting"
+        ? <span className="row-wait" title="Esperando você (permissão ou pergunta)">esperando</span>
+        : <span className="row-time">{timeAgo(s.updatedMs)}</span>}
     </button>
   );
 
