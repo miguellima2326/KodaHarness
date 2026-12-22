@@ -19,6 +19,8 @@ export interface Settings {
   notifications: boolean;
   /** Tipos de aviso, som e tempo mínimo (specs/004). `notifications` continua como chave geral. */
   notify?: Partial<PrefsAviso>;
+  /** Barra lateral (specs/005): período em dias (0 = tudo), projetos fixados e escondidos (pela pasta). */
+  sidebar?: { dias?: number; fixados?: string[]; escondidos?: string[] };
   showThinking: boolean;
   accent: Accent;
   engines: Record<EngineId, EngineSettings>;

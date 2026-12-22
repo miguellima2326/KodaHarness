@@ -2,6 +2,7 @@ import { structuredPatch } from "diff";
 import type { EngineId, FilePatch, Item, Option, Session } from "../types";
 import type { EngineSettings } from "../settings";
 import type { EventoBruto } from "../notify-logic";
+import type { Uso } from "../usage-logic";
 
 /** Rodando no Windows? (para mostrar comandos de instalação certos) */
 export const IS_WINDOWS = typeof navigator !== "undefined" && /Windows/i.test(navigator.userAgent);
@@ -9,7 +10,8 @@ export const IS_WINDOWS = typeof navigator !== "undefined" && /Windows/i.test(na
 export interface Effects {
   /** Evento para avisar a pessoa (o App monta o texto; specs/004). */
   notify?: EventoBruto;
-  usage?: { utilization?: number; resetsAt?: number };
+  /** Limites informados pelo agente (specs/005). */
+  usage?: Uso;
   turnEnded?: boolean;
 }
 

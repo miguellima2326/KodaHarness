@@ -1,6 +1,7 @@
 mod engine;
 mod files;
 mod attention;
+mod usage;
 mod history;
 mod pty;
 mod remote;
@@ -43,6 +44,7 @@ pub fn run() {
             files::json_remove_keys,
             attention::set_badge,
             attention::focus_main,
+            usage::codex_rate_limits,
         ])
         .build(tauri::generate_context!())
         .expect("erro ao iniciar o app")
