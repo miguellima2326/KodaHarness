@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from "react";
 import type { EngineId } from "./types";
 import type { PrefsAviso } from "./notify-logic";
+import type { Preparacao } from "./worktree-logic";
 import type { Maquina } from "./remote";
 
 export interface EngineSettings {
@@ -21,6 +22,8 @@ export interface Settings {
   notify?: Partial<PrefsAviso>;
   /** Barra lateral (specs/005): período em dias (0 = tudo), projetos fixados e escondidos (pela pasta). */
   sidebar?: { dias?: number; fixados?: string[]; escondidos?: string[] };
+  /** Preparação do worktree por repositório (specs/006), quando não há `.koda/worktree.json`. */
+  preparacoes?: Record<string, Preparacao>;
   showThinking: boolean;
   accent: Accent;
   engines: Record<EngineId, EngineSettings>;

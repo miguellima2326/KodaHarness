@@ -10,6 +10,8 @@ import "@xterm/xterm/css/xterm.css";
 type Entry = { term: XTerm; fit: FitAddon; el: HTMLDivElement; alive: boolean; started: boolean; cwd: string };
 const terms = new Map<string, Entry>();
 let listening = false;
+/** Quem acompanha a saída de cada terminal (preparação e Rodar, specs/006). */
+const observadores = new Map<string, Set<(texto: string) => void>>();
 
 function css(name: string, fallback: string) {
   return getComputedStyle(document.documentElement).getPropertyValue(name).trim() || fallback;
@@ -25,7 +27,12 @@ function decode(b64: string) {
 function ensureListener() {
   if (listening) return;
   listening = true;
-  listen<{ id: string; data: string }>("pty-data", (e) => terms.get(e.payload.id)?.term.write(decode(e.payload.data)));
+  listen<{ id: string; data: string }>("pty-data", (e) => {
+    const bytes = decode(e.payload.data);
+    terms.get(e.payload.id)?.term.write(bytes);
+    const obs = observadores.get(e.payload.id);
+    if (obs?.size) { const txt = new TextDecoder().decode(bytes); for (const f of obs) f(txt); }
+  });
   listen<string>("pty-exit", (e) => {
     const t = terms.get(e.payload);
     if (!t) return;
@@ -89,10 +96,31 @@ function getTerm(id: string, cwd: string): Entry {
   return entry;
 }
 
+/** Acompanha a saída de um terminal; devolve a função que para de acompanhar. */
+export function observar(id: string, f: (texto: string) => void): () => void {
+  if (!observadores.has(id)) observadores.set(id, new Set());
+  observadores.get(id)!.add(f);
+  return () => { observadores.get(id)?.delete(f); };
+}
+
+/**
+ * Abre (se preciso) um terminal sem precisar estar na tela e digita o comando nele.
+ * Quando a aba for mostrada, o terminal aparece com tudo o que já rodou (specs/006).
+ */
+export async function rodarNoTerminal(id: string, cwd: string, comando: string) {
+  const t = getTerm(id, cwd);
+  if (!t.alive) {
+    t.started = true;
+    await openPty(id, t);
+  }
+  if (t.alive) await invoke("pty_write", { id, data: comando + "\r" }).catch(() => {});
+}
+
 export function closeTerminal(id: string) {
   const t = terms.get(id);
   if (!t) return;
   invoke("pty_close", { id }).catch(() => {});
+  observadores.delete(id);
   t.term.dispose();
   terms.delete(id);
 }

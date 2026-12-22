@@ -1,8 +1,12 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import { Power, FolderOpen, GitBranch, Plus, SquareTerminal, GitCompareArrows, X, Server } from "lucide-react";
+import { Power, FolderOpen, GitBranch, Plus, SquareTerminal, GitCompareArrows, X, Server, Play, Square, Wrench, ExternalLink, Loader2, Check, AlertCircle } from "lucide-react";
 import { TerminalPane, closeTerminal } from "./components/Terminal";
+import { PrepDialog } from "./components/PrepDialog";
+import { carregarPreparacao, copiarArquivos, rodarEsperando, rodarServidor } from "./worktree";
+import { worktreeInfo } from "./git";
+import type { Preparacao } from "./worktree-logic";
 import { ChangesPanel } from "./components/Changes";
 import { Sidebar, projectName } from "./components/Sidebar";
 import { MessageItem, Markdown } from "./components/Message";
@@ -48,8 +52,8 @@ function fromMeta(m: SessionMeta): Session {
 
 /** O que gravamos em disco para motores sem histórico legível. */
 function toStored(s: Session) {
-  const { streaming, thinkBuf, live, status, unread, dynModels, dynModes, turnStartMs, ...rest } = s;
-  void streaming; void thinkBuf; void live; void status; void unread; void dynModels; void dynModes; void turnStartMs;
+  const { streaming, thinkBuf, live, status, unread, dynModels, dynModes, turnStartMs, prep, ...rest } = s;
+  void streaming; void thinkBuf; void live; void status; void unread; void dynModels; void dynModes; void turnStartMs; void prep;
   return rest;
 }
 
@@ -236,21 +240,6 @@ export default function App() {
     }
   }, [patch]);
 
-  const create = useCallback((o: NewSessionOpts) => {
-    // Sessão nova num projeto escondido: ele volta para a lista (specs/005).
-    if (getSettings().sidebar?.escondidos?.includes(o.cwd))
-      updateSettings((x) => ({ ...x, sidebar: { ...(x.sidebar ?? {}), escondidos: (x.sidebar?.escondidos ?? []).filter((c) => c !== o.cwd) } }));
-    const id = crypto.randomUUID();
-    store.current.set(id, {
-      localId: id, engine: o.engine, cwd: o.cwd, branch: o.branch, title: "Nova sessão", updatedMs: Date.now(), items: [],
-      streaming: "", thinkBuf: "", status: "idle", live: false, loaded: true,
-      model: o.model, permissionMode: o.permissionMode, unread: false,
-    });
-    commit();
-    setShowNew(false);
-    setSelected(id);
-    setView("chat");
-  }, [commit]);
 
   const start = useCallback(async (id: string) => {
     const s = store.current.get(id)!;
@@ -273,12 +262,9 @@ export default function App() {
     adapter.onStarted?.(store.current.get(id)!, ctxFor(id));
   }, [patch, ctxFor]);
 
-  const send = useCallback(async (id: string, text: string) => {
-    patch(id, (x) => ({
-      ...x, status: "running", updatedMs: Date.now(), turnStartMs: Date.now(),
-      title: x.title === "Nova sessão" ? text.slice(0, 60) : x.title,
-      items: [...x.items, { kind: "user", text }],
-    }));
+  /** Entrega o texto ao agente (a mensagem já está na tela). */
+  const entregar = useCallback(async (id: string, text: string) => {
+    patch(id, (x) => ({ ...x, status: "running", updatedMs: Date.now(), turnStartMs: Date.now() }));
     try {
       if (!store.current.get(id)!.live) await start(id);
       const s = store.current.get(id)!;
@@ -288,6 +274,66 @@ export default function App() {
       patch(id, (x) => ({ ...x, status: "idle", items: [...x.items, { kind: "notice", tone: "error", text: String(e) }] }));
     }
   }, [patch, start, ctxFor, save]);
+
+  const send = useCallback((id: string, text: string) => {
+    const s = store.current.get(id)!;
+    const esperando = s.prep && !s.prep.seguir && (s.prep.estado === "copiando" || s.prep.estado === "rodando");
+    patch(id, (x) => ({
+      ...x, updatedMs: Date.now(),
+      title: x.title === "Nova sessão" ? text.slice(0, 60) : x.title,
+      items: [...x.items, { kind: "user", text }],
+      prep: esperando && x.prep ? { ...x.prep, fila: [...(x.prep.fila ?? []), text] } : x.prep,
+    }));
+    // Durante a preparação a mensagem espera (specs/006, FR-004).
+    if (!esperando) entregar(id, text);
+  }, [patch, entregar]);
+
+  /** Solta as mensagens que esperavam a preparação. */
+  const soltarFila = useCallback((id: string, seguir = false) => {
+    const fila = store.current.get(id)?.prep?.fila ?? [];
+    patch(id, (x) => (x.prep ? { ...x, prep: { ...x.prep, fila: [], seguir: seguir || x.prep.seguir } } : x));
+    if (fila.length) entregar(id, fila.join("\n\n"));
+  }, [patch, entregar]);
+
+  /** Copia os arquivos locais e roda a preparação no terminal da sessão (specs/006, FR-001/002). */
+  const preparar = useCallback(async (id: string, raiz: string, prep: Preparacao) => {
+    const setPrep = (p: Partial<NonNullable<Session["prep"]>>) => patch(id, (x) => ({ ...x, prep: { ...(x.prep ?? { estado: "copiando" }), ...p } }));
+    setPrep({ estado: "copiando", erro: undefined, comando: prep.preparar || undefined });
+    const cwd = store.current.get(id)!.cwd;
+    let copiados: string[] = [];
+    try { copiados = await copiarArquivos(raiz, cwd, prep.copiar); } catch (e) {
+      setPrep({ estado: "falhou", erro: `Não consegui copiar os arquivos: ${String(e).replace(/^Error: /, "")}` });
+      return;
+    }
+    if (!prep.preparar) { setPrep({ estado: "ok", copiados }); soltarFila(id); return; }
+    setPrep({ estado: "rodando", copiados });
+    const tab = `${id}-prep`;
+    const tabs = termTabs.get(id) ?? [`${id}-1`];
+    if (!tabs.includes(tab)) termTabs.set(id, [tab, ...tabs.filter((t) => t !== tab)]);
+    abrirAba.set(id, tab);
+    window.dispatchEvent(new CustomEvent("koda-term", { detail: { localId: id, tab } }));
+    rodarEsperando(tab, cwd, prep.preparar, (codigo) => {
+      if (codigo === 0) { setPrep({ estado: "ok" }); soltarFila(id); }
+      else setPrep({ estado: "falhou", erro: `A preparação terminou com erro (código ${codigo}). Veja a aba Preparação do terminal.` });
+    });
+  }, [patch, soltarFila]);
+
+  const create = useCallback((o: NewSessionOpts) => {
+    // Sessão nova num projeto escondido: ele volta para a lista (specs/005).
+    if (getSettings().sidebar?.escondidos?.includes(o.cwd))
+      updateSettings((x) => ({ ...x, sidebar: { ...(x.sidebar ?? {}), escondidos: (x.sidebar?.escondidos ?? []).filter((c) => c !== o.cwd) } }));
+    const id = crypto.randomUUID();
+    store.current.set(id, {
+      localId: id, engine: o.engine, cwd: o.cwd, branch: o.branch, title: "Nova sessão", updatedMs: Date.now(), items: [],
+      streaming: "", thinkBuf: "", status: "idle", live: false, loaded: true,
+      model: o.model, permissionMode: o.permissionMode, unread: false,
+    });
+    commit();
+    setShowNew(false);
+    setSelected(id);
+    setView("chat");
+    if (o.prep) preparar(id, o.prep.raiz, o.prep.prep);
+  }, [commit, preparar]);
 
   const answer = useCallback((id: string, requestId: string, choice: "allow" | "always" | "deny") => {
     const s = store.current.get(id);
@@ -365,6 +411,13 @@ export default function App() {
             onStop={() => invoke("stop_process", { localId: current.localId })}
             onOption={(k, v) => setOption(current.localId, k, v)}
             onNotice={(text, tone) => patch(current.localId, (x) => ({ ...x, items: [...x.items, { kind: "notice", tone, text }] }))}
+            onPreparar={(raiz, p) => preparar(current.localId, raiz, p)}
+            onSeguir={() => soltarFila(current.localId, true)}
+            onFecharPrep={() => patch(current.localId, (x) => ({ ...x, prep: undefined }))}
+            onCancelarPrep={() => {
+              invoke("pty_write", { id: `${current.localId}-prep`, data: "\x03" }).catch(() => {});
+              patch(current.localId, (x) => (x.prep ? { ...x, prep: { ...x.prep, estado: "falhou", erro: "Preparação cancelada." } } : x));
+            }}
           />
         ) : (
           <div className="empty">
@@ -383,13 +436,51 @@ export default function App() {
 
 /** Abas de terminal por sessão (sobrevivem à troca de sessão). */
 const termTabs = new Map<string, string[]>();
+/** Aba que a preparação pediu para abrir, até a tela da sessão montar. */
+const abrirAba = new Map<string, string>();
+/** Comando de rodar em andamento por sessão (specs/006). */
+const rodando = new Map<string, { porta: number; urls: string[]; parar: () => void }>();
+
+function PrepBanner({ s, onVer, onCancelar, onTentar, onSeguir, onFechar }: {
+  s: Session; onVer: () => void; onCancelar: () => void; onTentar: () => void; onSeguir: () => void; onFechar: () => void;
+}) {
+  const p = s.prep!;
+  const fila = p.fila?.length ?? 0;
+  const copiados = p.copiados?.length ? `Copiados: ${p.copiados.join(", ")}.` : "";
+  // "Pronto" some sozinho depois de um tempo.
+  useEffect(() => {
+    if (p.estado !== "ok") return;
+    const t = setTimeout(onFechar, 12000);
+    return () => clearTimeout(t);
+  }, [p.estado]); // eslint-disable-line react-hooks/exhaustive-deps
+  return (
+    <div className={`prep-banner ${p.estado}`}>
+      {p.estado === "copiando" && <><Loader2 size={14} className="spin" /> <span>Copiando arquivos locais para o worktree…</span></>}
+      {p.estado === "rodando" && <><Loader2 size={14} className="spin" /> <span>Preparando o worktree: <code>{p.comando}</code>{fila > 0 && !p.seguir ? ` · ${fila === 1 ? "1 mensagem espera" : `${fila} mensagens esperam`}` : ""}</span></>}
+      {p.estado === "ok" && <><Check size={14} /> <span>Worktree pronto. {copiados}</span></>}
+      {p.estado === "falhou" && <><AlertCircle size={14} /> <span>{p.erro?.replace(" Veja a aba Preparação do terminal.", "")}</span></>}
+      <span className="grow" />
+      {p.estado === "rodando" && <>
+        <button className="btn sm" onClick={onVer}>Ver terminal</button>
+        {!p.seguir && <button className="btn sm" onClick={onSeguir}>{fila ? "Enviar agora" : "Não esperar"}</button>}
+        <button className="btn sm" onClick={onCancelar}>Cancelar</button>
+      </>}
+      {p.estado === "falhou" && <>
+        {p.comando && <button className="btn sm" onClick={onVer}>Ver terminal</button>}
+        <button className="btn sm" onClick={onTentar}>Tentar de novo</button>
+        <button className="btn sm" onClick={() => { onSeguir(); onFechar(); }}>Seguir sem ela</button>
+      </>}
+      {p.estado === "ok" && <button className="icon-btn sm" title="Fechar" onClick={onFechar}><X size={12} /></button>}
+    </div>
+  );
+}
 function usePref(key: string, init: string): [string, (v: string) => void] {
   const [v, setV] = useState(() => localStorage.getItem(key) ?? init);
   return [v, (n: string) => { localStorage.setItem(key, n); setV(n); }];
 }
 
 function Chat({
-  s, home, showThinking, onSend, onAnswer, onInterrupt, onStop, onOption, onNotice,
+  s, home, showThinking, onSend, onAnswer, onInterrupt, onStop, onOption, onNotice, onPreparar, onSeguir, onFecharPrep, onCancelarPrep,
 }: {
   s: Session;
   home: string;
@@ -400,6 +491,10 @@ function Chat({
   onStop: () => void;
   onNotice: (text: string, tone: "info" | "error") => void;
   onOption: (k: "model" | "permissionMode", v: string) => void;
+  onPreparar: (raiz: string, p: Preparacao) => void;
+  onSeguir: () => void;
+  onFecharPrep: () => void;
+  onCancelarPrep: () => void;
 }) {
   const scroller = useRef<HTMLDivElement>(null);
   const stick = useRef(true);
@@ -425,12 +520,66 @@ function Chat({
     setTabSel({ ...tabSel, [s.localId]: n });
   };
   const closeTab = (id: string) => {
+    if (id.endsWith("-run")) { rodando.get(s.localId)?.parar(); rodando.delete(s.localId); }
     closeTerminal(id);
     const rest = tabs.filter((t) => t !== id);
     if (rest.length === 0) { termTabs.delete(s.localId); setShowTerm("0"); }
     else termTabs.set(s.localId, rest);
     bump((x) => x + 1);
   };
+
+  // A preparação abre a aba dela no terminal (specs/006), mesmo se pediu antes desta tela montar.
+  useEffect(() => {
+    const t = abrirAba.get(s.localId);
+    if (t) { abrirAba.delete(s.localId); setShowTerm("1"); setTabSel((x) => ({ ...x, [s.localId]: t })); }
+  }, [s.localId]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    const f = (e: Event) => {
+      const d = (e as CustomEvent<{ localId: string; tab: string }>).detail;
+      if (d.localId !== s.localId) return;
+      abrirAba.delete(s.localId);
+      setShowTerm("1");
+      setTabSel((t) => ({ ...t, [s.localId]: d.tab }));
+      bump((x) => x + 1);
+    };
+    window.addEventListener("koda-term", f);
+    return () => window.removeEventListener("koda-term", f);
+  });
+
+  // Worktree: raiz do repositório principal e a preparação dele (Rodar, Preparar agora).
+  const [raiz, setRaiz] = useState<string | null>(null);
+  const [cfg, setCfg] = useState<Preparacao | null>(null);
+  const [prepAberta, setPrepAberta] = useState(false);
+  useEffect(() => {
+    let vivo = true;
+    worktreeInfo(s.cwd).then((w) => {
+      if (!vivo) return;
+      setRaiz(w ? w.mainRoot : null);
+      if (w) carregarPreparacao(w.mainRoot).then((c) => vivo && setCfg(c.prep)).catch(() => {});
+    }).catch(() => {});
+    return () => { vivo = false; };
+  }, [s.cwd]);
+  const run = rodando.get(s.localId);
+  const rodar = () => {
+    if (!cfg?.rodar) return;
+    const tab = `${s.localId}-run`;
+    if (!tabs.includes(tab)) termTabs.set(s.localId, [...tabs, tab]);
+    setShowTerm("1");
+    setTabSel({ ...tabSel, [s.localId]: tab });
+    const info = { porta: 0, urls: [] as string[], parar: () => {} };
+    const r = rodarServidor(tab, s.cwd, cfg.rodar, (u) => { info.urls = [...info.urls, u]; bump((x) => x + 1); });
+    info.porta = r.porta;
+    info.parar = r.parar;
+    rodando.set(s.localId, info);
+    bump((x) => x + 1);
+  };
+  const parar = () => {
+    run?.parar();
+    rodando.delete(s.localId);
+    invoke("pty_write", { id: `${s.localId}-run`, data: "\x03" }).catch(() => {});
+    bump((x) => x + 1);
+  };
+  const abrir = (url: string) => import("@tauri-apps/plugin-opener").then((m) => m.openUrl(url)).catch(() => window.open(url, "_blank"));
 
   useEffect(() => {
     const k = (e: KeyboardEvent) => {
@@ -464,6 +613,12 @@ function Chat({
           </div>
         </div>
         {s.live && <span className="live-pill">ao vivo</span>}
+        {run?.urls[0] && <button className="btn sm run-url" title={run.urls.join("\n")} onClick={() => abrir(run.urls[0])}><ExternalLink size={13} /> Abrir no navegador</button>}
+        {raiz && cfg?.rodar && (run
+          ? <button className="btn sm run-on" title={`Parar ${cfg.rodar} (porta ${run.porta})`} onClick={parar}><Square size={12} /> Parar · {run.porta}</button>
+          : <button className="btn sm" disabled={s.prep?.estado === "copiando" || s.prep?.estado === "rodando"}
+              title={s.prep?.estado === "rodando" ? "Espere a preparação terminar" : `Rodar ${cfg.rodar} com uma porta só deste worktree`} onClick={rodar}><Play size={12} /> Rodar</button>)}
+        {raiz && <button className="icon-btn" title="Preparação do projeto" onClick={() => setPrepAberta(true)}><Wrench size={15} /></button>}
         <button className={`icon-btn ${showTerm === "1" ? "on" : ""}`} title="Terminal (Ctrl+')" onClick={() => setShowTerm(showTerm === "1" ? "0" : "1")}><SquareTerminal size={16} /></button>
         <button className={`icon-btn ${showChanges === "1" ? "on" : ""}`} title="Alterações (Ctrl+Shift+G)" onClick={() => setShowChanges(showChanges === "1" ? "0" : "1")}><GitCompareArrows size={16} /></button>
         {s.live && <button className="icon-btn" title="Encerrar processo" onClick={onStop}><Power size={15} /></button>}
@@ -494,6 +649,18 @@ function Chat({
         </div>
       </div>
 
+      {s.prep && <PrepBanner s={s} onVer={() => { setShowTerm("1"); setTabSel({ ...tabSel, [s.localId]: `${s.localId}-prep` }); }}
+        onCancelar={onCancelarPrep}
+        onTentar={() => raiz && cfg && onPreparar(raiz, cfg)} onSeguir={onSeguir} onFechar={onFecharPrep} />}
+      {!s.prep && raiz && cfg && s.items.length === 0 && (cfg.preparar || cfg.copiar.length > 0) && (
+        <div className="prep-banner">
+          <Wrench size={14} /> <span>Este worktree ainda não foi preparado pelo Koda.</span>
+          <span className="grow" />
+          <button className="btn sm" onClick={() => onPreparar(raiz, cfg)}>Preparar agora</button>
+        </div>
+      )}
+      {prepAberta && raiz && <PrepDialog raiz={raiz} nome={projectName(raiz, home)} onClose={() => setPrepAberta(false)} onSalvo={setCfg} />}
+
       <Composer s={s} onSend={onSend} onInterrupt={onInterrupt} onOption={onOption} />
 
       {showTerm === "1" && (
@@ -502,13 +669,13 @@ function Chat({
           <div className="term-tabs">
             {tabs.map((t, i) => (
               <div key={t} className={`term-tab ${t === activeTab ? "sel" : ""}`} onClick={() => setTabSel({ ...tabSel, [s.localId]: t })}>
-                <SquareTerminal size={12} /> Terminal {i + 1}
+                {t.endsWith("-prep") ? <><Wrench size={12} /> Preparação</> : t.endsWith("-run") ? <><Play size={12} /> Rodar</> : <><SquareTerminal size={12} /> Terminal {tabs.filter((x) => !/-(prep|run)$/.test(x)).indexOf(t) + 1 || i + 1}</>}
                 <button className="term-x" title="Fechar terminal" onClick={(e) => { e.stopPropagation(); closeTab(t); }}><X size={11} /></button>
               </div>
             ))}
             <button className="icon-btn sm" title="Novo terminal" onClick={addTab}><Plus size={13} /></button>
             <span className="grow" />
-            <span className="term-cwd">{rotuloDaPasta(s.cwd) ? `${rotuloDaPasta(s.cwd)}: ` : ""}{pastaParaExibir(s.cwd, home)}</span>
+            <span className="term-cwd"><bdi dir="ltr">{rotuloDaPasta(s.cwd) ? `${rotuloDaPasta(s.cwd)}: ` : ""}{pastaParaExibir(s.cwd, home)}</bdi></span>
             <button className="icon-btn sm" title="Esconder" onClick={() => setShowTerm("0")}><X size={13} /></button>
           </div>
           <TerminalPane key={activeTab} id={activeTab} cwd={s.cwd} focus />
