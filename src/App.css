@@ -763,3 +763,26 @@ textarea.pr-input { resize: vertical; font-family: var(--mono); font-size: 12px;
 .pr-done small { color: var(--faint); }
 .pr-link { display: inline-flex; align-items: center; gap: 6px; color: var(--accent); font-family: var(--mono); font-size: 12px; text-align: left; word-break: break-all; }
 .pr-link:hover { text-decoration: underline; }
+
+/* ---------- máquinas remotas ---------- */
+.mach-ico { width: 30px; height: 30px; border-radius: 9px; display: grid; place-items: center; background: var(--panel-3); color: var(--muted); flex: none; }
+.mach-bins { display: flex; flex-wrap: wrap; gap: 6px; }
+.mach-bin { display: inline-flex; align-items: center; gap: 5px; font-size: 11.5px; padding: 3px 9px; border-radius: 99px; background: var(--panel-3); color: var(--faint); }
+.mach-bin.ok { color: var(--text); }
+.mach-bin.ok svg { color: var(--green); }
+.mach-keys { display: flex; flex-direction: column; gap: 6px; font-size: 12.5px; }
+.mach-keys p { margin: 0; color: var(--muted); }
+.mach-keys ul { margin: 0; padding-left: 18px; }
+.mach-keys code { font-size: 11.5px; word-break: break-all; }
+.mach-tag { display: inline-flex; align-items: center; gap: 4px; font-size: 11px; padding: 1px 7px; border-radius: 99px; background: #b6f23c1a; color: var(--accent); white-space: nowrap; }
+.group-head .mach-tag { margin-left: 2px; }
+.rfp { width: min(560px, calc(100vw - 40px)); }
+.rfp h2 { display: inline-flex; align-items: center; gap: 8px; }
+.rfp-bar { display: flex; gap: 8px; align-items: center; margin-top: 8px; }
+.rfp-bar .input { flex: 1; font-family: var(--mono); font-size: 12.5px; }
+.rfp-list { margin-top: 10px; height: 300px; overflow-y: auto; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); padding: 4px; }
+.rfp-item { display: flex; align-items: center; gap: 8px; width: 100%; padding: 6px 10px; border-radius: 7px; font-size: 13px; color: var(--text); text-align: left; }
+.rfp-item:hover { background: var(--panel-3); }
+.rfp-item svg { color: var(--accent); flex: none; }
+.rfp-empty { display: flex; align-items: center; gap: 8px; padding: 12px; color: var(--faint); font-size: 12.5px; }
+.rfp-path { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: 12px; align-self: center; }

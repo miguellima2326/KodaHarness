@@ -32,6 +32,7 @@ O **Koda** é um app desktop feito em [Tauri 2](https://tauri.app) (Rust + React
 | **Terminal embutido** | Terminal com abas na pasta da sessão (<kbd>Ctrl</kbd>+<kbd>'</kbd>). |
 | **Revisão de alterações** | Arquivos alterados no git com diff, **comentários por linha que voltam para o agente** e commit (<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>G</kbd>). |
 | **GitHub na sessão** | Botão **Abrir PR** (cria a branch, faz o commit com a sua identidade, envia e abre o PR), situação do PR e da esteira (✅/❌) e **"Enviar falha ao agente"** com o log do erro. Usa a [CLI do GitHub](https://cli.github.com) já logada; o merge fica sempre com você. |
+| **Agentes em outra máquina** | Cadastre um PC da sua rede (Configurações → Máquinas) e rode sessões nele por SSH: agente, terminal, diff, commit e PR acontecem lá. Usa a sua chave SSH e o seu `~/.ssh/config`, sem senha; a máquina remota precisa ser Linux. |
 | **Worktree por sessão** | Cada agente pode trabalhar numa cópia isolada do repositório, numa branch `koda/<nome>`. |
 
 ## Instalação

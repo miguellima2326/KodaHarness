@@ -14,8 +14,9 @@ App desktop (Tauri 2 + React + Rust) para várias sessões de agentes de código
 
 ## Mapa rápido
 
-- `src-tauri/src/`: `engine.rs` (processos dos agentes), `pty.rs` (terminal), `history.rs` (histórico do Claude), `store.rs` (sessões do app)
+- `src-tauri/src/`: `engine.rs` (processos dos agentes, locais ou por ssh), `pty.rs` (terminal), `history.rs` (histórico do Claude), `store.rs` (sessões do app)
 - `src/engines/`: adaptadores `claude.ts`, `agy.ts`, `acp.ts` (OpenCode/Codex)
 - `src/components/`: interface; `src/git.ts`: status/diff/commit/worktree
 - `src/github.ts`: PR/esteira via `gh`; `src/github-logic.ts`: regras puras, testadas com `pnpm test` (`tests/`)
+- Máquinas remotas: `src-tauri/src/remote.rs` (ssh, aspas, sondagem, chaves, encerrar grupo remoto); `src/remote.ts` + `src/remote-logic.ts`. Pasta remota = `ssh://<id-da-máquina>/<caminho>`; `remoteDe()` converte antes de chamar o Rust. Teste contra máquina real: `KODA_TEST_SSH=usuario@host cargo test -- --ignored maquina_real`
 - Rodar: `pnpm tauri dev`
