@@ -951,3 +951,47 @@ button.link { color: var(--accent); text-decoration: underline; padding: 0; font
 .cmp-row-badges { display: inline-flex; gap: 2px; opacity: .8; }
 .row-time.run { color: var(--accent); }
 .cmp-voltar { margin-right: 4px; }
+
+/* ---------- tokens e custo (specs/008) ---------- */
+.gasto { position: relative; }
+.gasto-chip { display: inline-flex; align-items: center; gap: 5px; padding: 3px 9px; border-radius: 99px; border: 1px solid var(--line-2); background: var(--panel-2); color: var(--muted); font-size: 11.5px; cursor: pointer; white-space: nowrap; }
+.gasto-chip:hover { color: var(--text); }
+.gasto-chip.cheio { color: #f0c36b; border-color: #f0c36b66; background: #f0c36b12; }
+.gasto-pop { position: absolute; right: 0; top: calc(100% + 6px); z-index: 30; width: 300px; padding: 12px; border: 1px solid var(--line-2); border-radius: 12px; background: var(--panel); box-shadow: 0 12px 32px #0008; font-size: 12.5px; }
+.gasto-total { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; margin-bottom: 6px; }
+.gasto-total small { color: var(--muted); font-weight: 400; }
+.gasto-nota { margin: 0 0 8px; font-size: 11.5px; }
+.gasto-dl { margin: 0; display: flex; flex-direction: column; gap: 3px; }
+.gasto-dl div { display: flex; justify-content: space-between; gap: 8px; }
+.gasto-dl dt { color: var(--muted); }
+.gasto-dl dd { margin: 0; font-family: var(--mono); font-size: 11.5px; text-align: right; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gasto-ctx { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line-2); display: flex; flex-direction: column; gap: 6px; }
+.gasto-ctx-top { display: flex; justify-content: space-between; color: var(--muted); }
+.gasto-sug { display: flex; flex-direction: column; gap: 6px; color: #f0c36b; font-size: 12px; }
+.gasto-sug .btn { align-self: flex-start; }
+.usage-link { margin-left: auto; background: none; border: 0; padding: 0; color: var(--accent); font-size: 11px; cursor: pointer; }
+.usage-head { gap: 8px; }
+.cmp-gasto-total { margin-left: 8px; }
+.cmp-gasto { font-family: var(--mono); font-size: 11px; }
+.uso-view { display: flex; flex-direction: column; height: 100%; min-height: 0; }
+.uso-view .seg { display: flex; gap: 4px; margin-right: 6px; }
+.uso-body { flex: 1; overflow: auto; padding: 18px 24px 30px; max-width: 900px; width: 100%; margin: 0 auto; box-sizing: border-box; }
+.uso-body h3 { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 22px 0 8px; font-weight: 600; }
+.uso-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 10px; }
+.uso-card { display: flex; flex-direction: column; gap: 3px; padding: 12px; border: 1px solid var(--line-2); border-radius: 12px; background: var(--panel); }
+.uso-card small { display: flex; align-items: center; gap: 5px; color: var(--muted); }
+.uso-card b { font-size: 16px; }
+.uso-card span { color: var(--muted); font-size: 12px; }
+.uso-dias { display: flex; align-items: flex-end; gap: 6px; height: 130px; padding: 10px; border: 1px solid var(--line-2); border-radius: 12px; background: var(--panel); }
+.uso-dia { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 4px; height: 100%; min-width: 0; }
+.uso-dia small { color: var(--muted); font-size: 10.5px; }
+.uso-barra { flex: 1; width: 100%; max-width: 34px; display: flex; align-items: flex-end; }
+.uso-barra div { width: 100%; min-height: 2px; border-radius: 4px 4px 0 0; background: var(--accent); opacity: .85; }
+.uso-lista { display: flex; flex-direction: column; border: 1px solid var(--line-2); border-radius: 12px; background: var(--panel); overflow: hidden; }
+.uso-linha { display: flex; justify-content: space-between; gap: 12px; padding: 8px 12px; font-size: 13px; border: 0; border-bottom: 1px solid var(--line-2); background: none; color: var(--text); text-align: left; }
+.uso-linha:last-child { border-bottom: 0; }
+.uso-linha > span:first-child { display: flex; align-items: center; gap: 6px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.uso-linha > span:last-child { color: var(--muted); white-space: nowrap; }
+.uso-linha.uso-sessao { cursor: pointer; text-decoration: none; font: inherit; width: 100%; }
+.uso-linha.uso-sessao:hover { background: var(--panel-2); }
+.uso-nota { font-size: 12px; margin-top: 18px; }

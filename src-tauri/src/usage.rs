@@ -39,6 +39,39 @@ fn newest_jsonl(dir: &Path, depth: u8, best: &mut Option<(SystemTime, PathBuf)>)
     }
 }
 
+/// Log da sessão `id` (o nome do arquivo termina com o id), até 4 níveis abaixo de `dir`.
+fn session_jsonl(dir: &Path, id: &str, depth: u8) -> Option<PathBuf> {
+    let rd = std::fs::read_dir(dir).ok()?;
+    for e in rd.flatten() {
+        let p = e.path();
+        if p.is_dir() {
+            if depth > 0 {
+                if let Some(f) = session_jsonl(&p, id, depth - 1) {
+                    return Some(f);
+                }
+            }
+        } else if p.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.ends_with(&format!("{id}.jsonl"))) {
+            return Some(p);
+        }
+    }
+    None
+}
+
+/// `info` (tokens da sessão e janela de contexto) do último `token_count` (specs/008).
+pub fn last_token_info(text: &str) -> Option<Value> {
+    for line in text.lines().rev() {
+        if !line.contains("\"token_count\"") {
+            continue;
+        }
+        let Ok(v) = serde_json::from_str::<Value>(line) else { continue };
+        let info = &v["payload"]["info"];
+        if info.is_object() {
+            return Some(info.clone());
+        }
+    }
+    None
+}
+
 /// Última linha com `rate_limits` não nulo, lendo só o fim do arquivo.
 pub fn last_rate_limits(text: &str) -> Option<Value> {
     for line in text.lines().rev() {
@@ -54,21 +87,40 @@ pub fn last_rate_limits(text: &str) -> Option<Value> {
     None
 }
 
-/// `{ rate_limits, timestamp }` do log mais recente do Codex, ou `null`.
+/// `{ rate_limits, timestamp, info }` do log mais recente do Codex (ou do log da sessão
+/// `session`, quando informado), ou `null`.
 #[tauri::command]
-pub async fn codex_rate_limits() -> Result<Option<Value>, String> {
-    tauri::async_runtime::spawn_blocking(|| {
+pub async fn codex_rate_limits(session: Option<String>) -> Result<Option<Value>, String> {
+    tauri::async_runtime::spawn_blocking(move || {
         let Some(home) = codex_home() else { return Ok(None) };
-        let mut best = None;
-        newest_jsonl(&home.join("sessions"), 4, &mut best);
-        let Some((_, path)) = best else { return Ok(None) };
+        let dir = home.join("sessions");
+        let path = match session.filter(|s| !s.is_empty() && s.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')) {
+            Some(id) => match session_jsonl(&dir, &id, 4) {
+                Some(p) => p,
+                None => return Ok(None),
+            },
+            None => {
+                let mut best = None;
+                newest_jsonl(&dir, 4, &mut best);
+                let Some((_, p)) = best else { return Ok(None) };
+                p
+            }
+        };
         let mut f = std::fs::File::open(&path).map_err(|e| e.to_string())?;
         let len = f.metadata().map(|m| m.len()).unwrap_or(0);
         let start = len.saturating_sub(2 * 1024 * 1024);
         f.seek(SeekFrom::Start(start)).map_err(|e| e.to_string())?;
         let mut buf = Vec::new();
         f.read_to_end(&mut buf).map_err(|e| e.to_string())?;
-        Ok(last_rate_limits(&String::from_utf8_lossy(&buf)))
+        let text = String::from_utf8_lossy(&buf);
+        let info = last_token_info(&text);
+        Ok(match last_rate_limits(&text) {
+            Some(mut v) => {
+                v["info"] = info.unwrap_or(Value::Null);
+                Some(v)
+            }
+            None => info.map(|i| serde_json::json!({ "rate_limits": null, "info": i })),
+        })
     })
     .await
     .map_err(|e| e.to_string())?
@@ -90,5 +142,21 @@ mod tests {
         assert_eq!(v["timestamp"], "t2");
         assert_eq!(v["rate_limits"]["primary"]["used_percent"], 44.0);
         assert!(last_rate_limits("nada").is_none());
+    }
+
+    #[test]
+    fn tokens_e_arquivo_da_sessao() {
+        let log = concat!(
+            r#"{"payload":{"type":"token_count","info":{"total_token_usage":{"total_tokens":10}}}}"#, "\n",
+            r#"{"payload":{"type":"token_count","info":{"total_token_usage":{"total_tokens":25}},"rate_limits":null}}"#, "\n",
+            r#"{"payload":{"type":"token_count","info":null}}"#, "\n",
+        );
+        assert_eq!(last_token_info(log).unwrap()["total_token_usage"]["total_tokens"], 25);
+        let base = std::env::temp_dir().join(format!("koda-codex-{}", std::process::id()));
+        std::fs::create_dir_all(base.join("2026/12/22")).unwrap();
+        std::fs::write(base.join("2026/12/22/rollout-2026-12-22T10-00-00-abc-123.jsonl"), log).unwrap();
+        assert!(session_jsonl(&base, "abc-123", 4).is_some());
+        assert!(session_jsonl(&base, "zzz", 4).is_none());
+        std::fs::remove_dir_all(&base).unwrap();
     }
 }

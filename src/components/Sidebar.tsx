@@ -43,7 +43,7 @@ export function Sidebar({
   onSelect: (id: string) => void;
   onNew: () => void;
   onRefresh: () => void;
-  onView: (v: "settings" | "extensions" | "setup") => void;
+  onView: (v: "settings" | "extensions" | "setup" | "uso") => void;
   comparacoes: Comparacao[];
   cmpSel: string | null;
   onNewCmp: () => void;
@@ -191,7 +191,7 @@ export function Sidebar({
       </div>
 
       <div className="side-foot">
-        <UsagePanel engine={engineUso} uso={usos[engineUso]} />
+        <UsagePanel engine={engineUso} uso={usos[engineUso]} onGastos={() => onView("uso")} />
         <div className="foot-btns">
           <button className={`foot-btn icon ${view === "setup" ? "sel" : ""}`} onClick={() => onView("setup")} title="Agentes prontos? (instalar e entrar)"><Bot size={15} /></button>
           <button className={`foot-btn ${view === "extensions" ? "sel" : ""}`} onClick={() => onView("extensions")}><Puzzle size={15} /> Extensões</button>
