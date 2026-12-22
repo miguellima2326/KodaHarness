@@ -29,6 +29,7 @@ O **Koda** é um app desktop feito em [Tauri 2](https://tauri.app) (Rust + React
 | **Permissões na conversa** | Aprovar, aprovar sempre ou negar, vendo o diff ou o comando antes. |
 | **Comandos e modelos** | Comandos `/` de cada agente com autocompletar (no Antigravity, as skills instaladas), troca de modo de permissão e de modelo, com as versões que o próprio agente oferece (ex.: Opus 5.6, Opus 5.5, Sonnet 5.5 no Claude). |
 | **Plugins e MCP** | Plugins e marketplaces do Claude Code; servidores MCP de **todos os agentes** (listar, adicionar, remover e **Entrar** nos que pedem login), aqui ou numa máquina cadastrada. |
+| **Avisos** | O aviso diz qual agente, qual projeto e o que ele quer ("Claude · api: quer rodar `pnpm test`", "terminou: *Corrigi o teste…*", "tem uma pergunta"); **clicar abre a sessão**. Em Configurações → Geral: escolher os tipos, som e "não avisar tarefas rápidas". O ícone na barra de tarefas mostra quantas sessões esperam você. |
 | **Terminal embutido** | Terminal com abas na pasta da sessão (<kbd>Ctrl</kbd>+<kbd>'</kbd>). |
 | **Revisão de alterações** | Arquivos alterados no git com diff, **comentários por linha que voltam para o agente** e commit (<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>G</kbd>). |
 | **GitHub na sessão** | Botão **Abrir PR** (cria a branch, faz o commit com a sua identidade, envia e abre o PR), situação do PR e da esteira (✅/❌) e **"Enviar falha ao agente"** com o log do erro. Usa a [CLI do GitHub](https://cli.github.com) já logada; o merge fica sempre com você. |

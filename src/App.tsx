@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import { isPermissionGranted, requestPermission, sendNotification } from "@tauri-apps/plugin-notification";
 import { Power, FolderOpen, GitBranch, Plus, SquareTerminal, GitCompareArrows, X, Server } from "lucide-react";
 import { TerminalPane, closeTerminal } from "./components/Terminal";
 import { ChangesPanel } from "./components/Changes";
@@ -22,6 +21,8 @@ import { pastaParaExibir, remoteDe, rotuloDaPasta } from "./remote";
 import { programaRemoto, separar, tipoDoErro } from "./remote-logic";
 import { AgentsSetup } from "./components/AgentsSetup";
 import { verificarAgentes } from "./agents";
+import { classificar, deveAvisar, montarAviso, pendencias, prefsDe, type EventoBruto } from "./notify-logic";
+import { avisar, mostrarNumero, ouvirCliques } from "./notify";
 import "./App.css";
 
 type View = "chat" | "settings" | "extensions" | "setup";
@@ -46,8 +47,8 @@ function fromMeta(m: SessionMeta): Session {
 
 /** O que gravamos em disco para motores sem histórico legível. */
 function toStored(s: Session) {
-  const { streaming, thinkBuf, live, status, unread, dynModels, dynModes, ...rest } = s;
-  void streaming; void thinkBuf; void live; void status; void unread; void dynModels; void dynModes;
+  const { streaming, thinkBuf, live, status, unread, dynModels, dynModes, turnStartMs, ...rest } = s;
+  void streaming; void thinkBuf; void live; void status; void unread; void dynModels; void dynModes; void turnStartMs;
   return rest;
 }
 
@@ -60,6 +61,8 @@ export default function App() {
   const selectedRef = useRef<string | undefined>(undefined);
   selectedRef.current = selected;
   const [view, setView] = useState<View>("chat");
+  const viewRef = useRef<View>("chat");
+  viewRef.current = view;
   const [showNew, setShowNew] = useState(false);
   const [home, setHome] = useState("");
   const homeRef = useRef("");
@@ -87,12 +90,19 @@ export default function App() {
     patch: (fn) => patch(id, fn),
   }), [patch]);
 
-  const notify = useCallback(async (id: string, title: string, body: string) => {
-    if (!getSettings().notifications) return;
-    if (!document.hidden && selectedRef.current === id) return;
-    let ok = await isPermissionGranted();
-    if (!ok) ok = (await requestPermission()) === "granted";
-    if (ok) sendNotification({ title, body });
+  // Aviso do sistema: monta o texto, aplica as preferências e manda para a fila (specs/004).
+  const notify = useCallback((id: string, ev: EventoBruto) => {
+    const s = store.current.get(id);
+    if (!s) return;
+    const e = classificar(ev);
+    const cfg = getSettings();
+    const prefs = prefsDe(cfg.notifications, cfg.notify);
+    const olhando = !document.hidden && document.hasFocus() && selectedRef.current === id && viewRef.current === "chat";
+    const duracao = s.turnStartMs ? Date.now() - s.turnStartMs : null;
+    if (!deveAvisar(e.kind, prefs, duracao, olhando)) return;
+    const maq = rotuloDaPasta(s.cwd) || undefined;
+    const proj = projectName(s.cwd, homeRef.current) + (maq ? ` (${maq})` : "");
+    avisar(montarAviso(id, adapterOf(s.engine).label, proj, e, maq), () => prefsDe(getSettings().notifications, getSettings().notify).sound);
   }, []);
 
   const refresh = useCallback(async () => {
@@ -155,10 +165,13 @@ export default function App() {
           const texto = data.code === 97
             ? `A pasta desta sessão não existe mais em ${maq}.`
             : `Conexão perdida com ${maq}${errs.length ? `: ${tipoDoErro(errs.join("\n")).mensagem}` : "."} Envie uma mensagem para reconectar e continuar de onde parou.`;
+          const ativa = s.status !== "idle";
           patch(localId, (x) => ({ ...x, live: false, status: "idle", streaming: "", thinkBuf: "", items: [...x.items, { kind: "notice", tone: "error", text: texto }] }));
+          if (ativa) notify(localId, data.code === 97 ? { kind: "error", text: texto } : { kind: "connection" });
           save(localId);
           return;
         }
+        if (crashed && s.status !== "idle") notify(localId, { kind: "error", text: `${adapter.label} encerrou${errs.length ? ": " + errs.slice(-2).join(" ") : ""}` });
         patch(localId, (x) => ({
           ...x, live: false, status: "idle", streaming: "", thinkBuf: "",
           items: crashed || (x.status !== "idle" && errs.length)
@@ -171,10 +184,11 @@ export default function App() {
       const fx: Effects = {};
       patch(localId, (x) => {
         const next = adapter.onLine(x, data, fx, ctxFor(localId));
-        return fx.turnEnded && selectedRef.current !== localId ? { ...next, unread: true } : next;
+        const fora = selectedRef.current !== localId || !document.hasFocus() || viewRef.current !== "chat";
+        return fx.turnEnded && fora ? { ...next, unread: true } : next;
       });
       if (fx.usage) setUsage(fx.usage);
-      if (fx.notify) notify(localId, fx.notify.title, fx.notify.body);
+      if (fx.notify) notify(localId, fx.notify);
       if (fx.turnEnded) save(localId);
     });
     return () => { un.then((f) => f()); };
@@ -242,7 +256,7 @@ export default function App() {
 
   const send = useCallback(async (id: string, text: string) => {
     patch(id, (x) => ({
-      ...x, status: "running", updatedMs: Date.now(),
+      ...x, status: "running", updatedMs: Date.now(), turnStartMs: Date.now(),
       title: x.title === "Nova sessão" ? text.slice(0, 60) : x.title,
       items: [...x.items, { kind: "user", text }],
     }));
@@ -290,6 +304,22 @@ export default function App() {
     }
     save(id);
   }, [patch, ctxFor, save]);
+
+  // Número de sessões esperando a pessoa: ícone da barra de tarefas e título (specs/004, FR-011).
+  useEffect(() => { mostrarNumero(pendencias(sessions)); }, [sessions]);
+
+  // Clique no aviso: abre a sessão (FR-006).
+  useEffect(() => ouvirCliques((id) => { if (store.current.has(id)) select(id); }), [select]);
+
+  // Voltar para a janela: a sessão aberta deixa de contar como "não lida".
+  useEffect(() => {
+    const f = () => {
+      const id = selectedRef.current;
+      if (id && viewRef.current === "chat" && store.current.get(id)?.unread) patch(id, (x) => ({ ...x, unread: false }));
+    };
+    window.addEventListener("focus", f);
+    return () => window.removeEventListener("focus", f);
+  }, [patch]);
 
   const current = sessions.find((s) => s.localId === selected);
 

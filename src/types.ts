@@ -47,6 +47,8 @@ export interface Session {
   model: string;
   permissionMode: string;
   unread: boolean;
+  /** Quando o turno atual começou (para "não avisar tarefas rápidas"). */
+  turnStartMs?: number;
   dynModels?: Option[]; // opções que o motor informou ao iniciar (ACP)
   dynModes?: Option[];
   commands?: SlashCommand[];
