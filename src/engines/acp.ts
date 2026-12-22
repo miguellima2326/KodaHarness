@@ -1,4 +1,5 @@
 import { Sparkles, Hammer, Map as MapIcon } from "lucide-react";
+import { promptAcp, usoAcp } from "../gasto-logic";
 import type { EngineId, Option, Session } from "../types";
 import { cacheCommands, cacheModels, cachedModels } from "../settings";
 import { separar } from "../remote-logic";
@@ -44,6 +45,8 @@ function applyChoice(s: Session, ctx: Ctx, configId: string, value: string) {
 
 function handleUpdate(s: Session, u: any): Session {
   switch (u.sessionUpdate) {
+    case "usage_update":
+      return { ...s, gasto: usoAcp(s.gasto, u) };
     case "available_commands_update": {
       const commands = (u.availableCommands ?? []).map((c: any) => ({ name: c.name, description: c.description, hint: c.input?.hint }));
       cacheCommands(s.engine, commands);
@@ -187,6 +190,7 @@ export function makeAcp(o: {
             return q.length ? next : { ...next, status: "idle" };
           }
           case "prompt":
+            s = { ...s, gasto: promptAcp(s.gasto, res.usage) };
             return endTurn(s, fx, res.stopReason === "refusal" ? "O agente recusou o pedido." : undefined);
         }
         return s;

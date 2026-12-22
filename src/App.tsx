@@ -4,11 +4,15 @@ import { listen } from "@tauri-apps/api/event";
 import { Power, FolderOpen, GitBranch, Plus, SquareTerminal, GitCompareArrows, X, Server, Play, Square, Wrench, ExternalLink, Loader2, Check, AlertCircle, Columns3 } from "lucide-react";
 import { TerminalPane, closeTerminal } from "./components/Terminal";
 import { PrepDialog } from "./components/PrepDialog";
+import { GastoChip } from "./components/GastoChip";
+import { UsoView } from "./components/UsoView";
 import { NewCompare, type NovaComparacao } from "./components/NewCompare";
 import { CompareView } from "./components/CompareView";
 import { guardarComparacoes, listarComparacoes, mudarComparacao } from "./comparar";
 import { estadoDe, nomeDoWorktree, todosPararam, ROTULO_ESTADO, type Comparacao, type Participante } from "./comparar-logic";
 import { createWorktree } from "./git";
+import { gastoGuardado, guardarGasto } from "./gasto";
+import { codexInfo } from "./gasto-logic";
 import { carregarPreparacao, copiarArquivos, rodarEsperando, rodarServidor } from "./worktree";
 import { worktreeInfo } from "./git";
 import type { Preparacao } from "./worktree-logic";
@@ -35,7 +39,7 @@ import { classificar, deveAvisar, montarAviso, pendencias, prefsDe, type EventoB
 import { avisar, mostrarNumero, ouvirCliques } from "./notify";
 import "./App.css";
 
-type View = "chat" | "settings" | "extensions" | "setup" | "compare";
+type View = "chat" | "settings" | "extensions" | "setup" | "compare" | "uso";
 
 /** Estado do rosto do Koda para uma sessão. */
 function kodaEstado(s: Session): KodaEstado {
@@ -50,6 +54,7 @@ function fromMeta(m: SessionMeta): Session {
   const cfg = getSettings().engines.claude;
   return {
     localId: m.id, engine: "claude", remoteId: m.id, path: m.path, cwd: m.cwd, title: m.title, branch: m.branch,
+    gasto: gastoGuardado({ localId: m.id, remoteId: m.id }),
     updatedMs: m.updatedMs, items: [], streaming: "", thinkBuf: "", status: "idle", live: false, loaded: false,
     model: cfg.defaultModel, permissionMode: cfg.defaultMode, unread: false,
   };
@@ -109,6 +114,7 @@ export default function App() {
   }, [guardarUso]);
   useEffect(() => { lerUsoCodex(); }, [lerUsoCodex]);
 
+
   const commit = useCallback(() => {
     setSessions([...store.current.values()].sort((a, b) => b.updatedMs - a.updatedMs));
   }, []);
@@ -125,6 +131,21 @@ export default function App() {
     if (!s || !adapterOf(s.engine).persist || !s.items.length) return;
     invoke("save_app_session", { id, data: toStored(s) }).catch(() => {});
   }, []);
+
+  /** Tokens da sessão do Codex, lidos do histórico dela (specs/008). Só local. */
+  const lerGastoCodex = useCallback((id: string) => {
+    const s = store.current.get(id);
+    if (!s?.remoteId || remoteDe(s.cwd).remote) return;
+    invoke<{ info?: unknown } | null>("codex_rate_limits", { session: s.remoteId })
+      .then((r) => {
+        const atual = store.current.get(id);
+        const g = r?.info && atual ? codexInfo(atual.gasto, r.info) : undefined;
+        if (!atual || !g) return;
+        patch(id, (x) => ({ ...x, gasto: g }));
+        guardarGasto({ ...atual, gasto: g }, atual.gasto, separar(atual.cwd).path);
+      })
+      .catch(() => {});
+  }, [patch]);
 
   const ctxFor = useCallback((id: string): Ctx => ({
     write: (msg) => invoke("write_stdin", { localId: id, msg }),
@@ -185,7 +206,7 @@ export default function App() {
     const list = await invoke<any[]>("list_app_sessions").catch(() => []);
     for (const d of list) {
       if (!d?.localId || typeof d.cwd !== "string" || !Array.isArray(d.items) || store.current.has(d.localId)) continue;
-      store.current.set(d.localId, { streaming: "", thinkBuf: "", status: "idle", live: false, unread: false, engine: "claude", ...d, loaded: true });
+      store.current.set(d.localId, { streaming: "", thinkBuf: "", status: "idle", live: false, unread: false, engine: "claude", ...d, loaded: true, gasto: d.gasto ?? gastoGuardado(d) });
     }
     commit();
   }, [commit]);
@@ -241,13 +262,16 @@ export default function App() {
         return;
       }
       const fx: Effects = {};
+      const gastoAntes = s.gasto;
       patch(localId, (x) => {
         const next = adapter.onLine(x, data, fx, ctxFor(localId));
         const fora = selectedRef.current !== localId || !document.hasFocus() || viewRef.current !== "chat";
         return fx.turnEnded && fora ? { ...next, unread: true } : next;
       });
       if (fx.usage) guardarUso(adapter.id, fx.usage);
-      if (fx.turnEnded && adapter.id === "codex") setTimeout(lerUsoCodex, 1500);
+      const depois = store.current.get(localId);
+      if (depois?.gasto && depois.gasto !== gastoAntes) guardarGasto(depois, gastoAntes, separar(depois.cwd).path);
+      if (fx.turnEnded && adapter.id === "codex") setTimeout(() => { lerUsoCodex(); lerGastoCodex(localId); }, 1500);
       if (fx.notify) notify(localId, fx.notify);
       if (fx.turnEnded) save(localId);
     });
@@ -480,6 +504,8 @@ export default function App() {
             onAviso={(text, tone) => setCmpAviso({ text, tone })}
             onFechar={() => { mudarComparacao(cmpSel!, () => null); setView("chat"); }}
           />
+        ) : view === "uso" ? (
+          <UsoView sessoes={sessions} home={home} onAbrir={select} onClose={() => setView("chat")} />
         ) : view === "setup" ? (
           <AgentsSetup home={home} onClose={() => { localStorage.setItem("koda.setupVisto", "1"); setView("chat"); }} />
         ) : view === "settings" ? (
@@ -708,6 +734,7 @@ function Chat({
             {s.branch && <><GitBranch size={12} /> {s.branch}</>}
           </div>
         </div>
+        <GastoChip s={s} onSend={onSend} />
         {s.live && <span className="live-pill">ao vivo</span>}
         {run?.urls[0] && <button className="btn sm run-url" title={run.urls.join("\n")} onClick={() => abrir(run.urls[0])}><ExternalLink size={13} /> Abrir no navegador</button>}
         {raiz && cfg?.rodar && (run
