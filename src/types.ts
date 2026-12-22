@@ -25,6 +25,8 @@ export type Item =
       canAlways: boolean;
       raw?: any; // dados do protocolo para responder (sugestões / opções)
       resolved?: "allow" | "always" | "deny";
+      /** Respondido fora da conversa (specs/010). */
+      via?: "aviso" | "fila";
     };
 
 export type Status = "idle" | "running" | "waiting";

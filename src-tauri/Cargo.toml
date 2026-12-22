@@ -42,3 +42,6 @@ strip = true
 
 [target.'cfg(target_os = "linux")'.dependencies]
 zbus = "5"
+
+[target.'cfg(windows)'.dependencies]
+tauri-winrt-notification = "0.8"
