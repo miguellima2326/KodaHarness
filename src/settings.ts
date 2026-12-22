@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from "react";
 import type { EngineId } from "./types";
+import type { Maquina } from "./remote";
 
 export interface EngineSettings {
   enabled: boolean;
@@ -18,6 +19,7 @@ export interface Settings {
   showThinking: boolean;
   accent: Accent;
   engines: Record<EngineId, EngineSettings>;
+  machines: Maquina[];
 }
 
 const DEFAULTS: Settings = {
@@ -26,6 +28,7 @@ const DEFAULTS: Settings = {
   notifications: true,
   showThinking: true,
   accent: "limao",
+  machines: [],
   engines: {
     claude: { enabled: true, program: "claude", env: "", defaultModel: "default", defaultMode: "auto" },
     codex: { enabled: false, program: "codex-acp", env: "", defaultModel: "default", defaultMode: "default" },

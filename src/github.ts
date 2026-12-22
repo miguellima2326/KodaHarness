@@ -5,6 +5,7 @@
  */
 import { invoke } from "@tauri-apps/api/core";
 import { git } from "./git";
+import { remoteDe } from "./remote";
 import {
   jobDoLink, linkDaSaida, limparLog, situacaoDaVerificacao, situacaoDoPr,
   type FalhaDaEsteira, type GhEstado, type PedidoDePr, type PrDaSessao, type Verificacao,
@@ -15,14 +16,18 @@ type Out = { code: number | null; stdout: string; stderr: string };
 const ENV = { GH_PROMPT_DISABLED: "1", NO_COLOR: "1", GH_NO_UPDATE_NOTIFIER: "1", GH_SPINNER_DISABLED: "1" };
 
 export function gh(cwd: string, args: string[]): Promise<Out> {
-  return invoke<Out>("run_capture", { program: "gh", args, cwd, env: ENV });
+  let r;
+  try { r = remoteDe(cwd); } catch (e) { return Promise.resolve({ code: 1, stdout: "", stderr: String(e) }); }
+  return invoke<Out>("run_capture", { program: "gh", args, cwd: r.path, env: ENV, remote: r.remote });
 }
 
 const erroDe = (r: Out) => (r.stderr || r.stdout).trim().split("\n").filter(Boolean).slice(-3).join(" ");
 
 /** sem-gh → sem-login → sem-github → ok (research §2). */
 export async function ghEstado(cwd: string): Promise<GhEstado> {
-  const bin = await invoke<string | null>("which_program", { name: "gh" }).catch(() => null);
+  let remota;
+  try { remota = remoteDe(cwd).maquina; } catch { return { tipo: "sem-github" }; }
+  const bin = remota ? remota.bins?.gh ?? null : await invoke<string | null>("which_program", { name: "gh" }).catch(() => null);
   if (!bin) return { tipo: "sem-gh" };
   const auth = await gh(cwd, ["auth", "status", "--hostname", "github.com"]).catch(() => null);
   const txt = auth ? auth.stdout + auth.stderr : "";

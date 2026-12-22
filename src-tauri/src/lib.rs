@@ -1,6 +1,7 @@
 mod engine;
 mod history;
 mod pty;
+mod remote;
 mod store;
 
 use tauri::{Manager, RunEvent};
@@ -34,6 +35,9 @@ pub fn run() {
             pty::pty_write,
             pty::pty_resize,
             pty::pty_close,
+            remote::remote_probe,
+            remote::remote_host_keys,
+            remote::trust_host_keys,
         ])
         .build(tauri::generate_context!())
         .expect("erro ao iniciar o app")
