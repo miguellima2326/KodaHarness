@@ -42,6 +42,7 @@ O **Koda** é um app desktop feito em [Tauri 2](https://tauri.app) (Rust + React
 | **Sessão a partir de issue** | Na Nova sessão ou Nova comparação, "A partir de uma issue" lista as issues abertas do GitHub (busca, minhas, rótulo). A sessão nasce com `#N título`, branch `koda/N-…` e a issue pronta na caixa de mensagem; o Abrir PR já vem com `Closes #N`. Opcional: comentar e se atribuir na issue. |
 | **Aprovar pelo aviso** | Pedidos de permissão chegam com **Permitir / Negar / Abrir** no próprio aviso (Linux e Windows), sem abrir o Koda. Pedidos arriscados (`rm -rf`, push forçado, `reset --hard`, `sudo`, escrita fora do projeto) não têm Permitir no aviso. Na barra lateral, "N pedidos esperando" (Ctrl+Shift+P) responde todos de um lugar. |
 | **SDD (Spec Kit)** | Tela **Specs**: features de `specs/` com a etapa de cada uma (Spec, Plano, Tarefas 7 de 9, Pronta), spec/plano/tarefas formatados e o próximo passo como botão (Esclarecer, Aprovar e planejar, Gerar tarefas, Implementar, "Implementar só esta"). **Nova feature** com qualquer agente: o Claude usa as skills do Spec Kit; Codex, Antigravity e OpenCode recebem as instruções da mesma skill. Sem Spec Kit, instala no terminal com o comando oficial. |
+| **Perguntas com opções** | Quando o agente pergunta com opções (como na entrevista do `/speckit-clarify`), a conversa mostra um cartão: escolha única ou várias, "Outra resposta", teclas 1–9 e Enter, e Pular. Depois fica o resumo das respostas. |
 
 ## Instalação
 

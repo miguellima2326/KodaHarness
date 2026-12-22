@@ -1,9 +1,10 @@
-import { memo, useMemo, useState } from "react";
+import { memo, useEffect, useMemo, useRef, useState } from "react";
+import { comOutro, ehPerguntaComOpcoes, escolher, faltam, lerPerguntas, montarRespostas, respondeNoClique, type Escolha } from "../pergunta-logic";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import {
   ChevronRight, Terminal, FileText, FilePen, Search, Globe, Bot, Wrench, Brain,
-  ShieldAlert, Layers, Check, X, CheckCheck, AlertTriangle, Info, ListTodo,
+  ShieldAlert, Layers, Check, X, CheckCheck, AlertTriangle, Info, ListTodo, MessageCircleQuestion,
 } from "lucide-react";
 import type { FilePatch, Item } from "../types";
 import { makePatch } from "../engines/base";
@@ -161,6 +162,100 @@ function Collapsible({ text, compact }: { text: string; compact?: boolean }) {
   );
 }
 
+/** Pergunta com opções do agente (AskUserQuestion, specs/012). */
+export function QuestionCard({ item, onAnswer }: {
+  item: Extract<Item, { kind: "permission" }>;
+  onAnswer: (choice: "allow" | "deny", respostas?: Record<string, string>) => void;
+}) {
+  const ps = useMemo(() => lerPerguntas(item.input), [item.input]);
+  const [es, setEs] = useState<Record<number, Escolha>>({});
+  // Sempre a escolha mais nova, mesmo com cliques seguidos antes de redesenhar.
+  const esRef = useRef(es);
+  const mudar = (f: (x: Record<number, Escolha>) => Record<number, Escolha>) => { const x = f(esRef.current); esRef.current = x; setEs(x); return x; };
+  const [foco, setFoco] = useState(0);
+  const raiz = useRef<HTMLDivElement>(null);
+  const done = item.resolved;
+  const falta = faltam(ps, es);
+  const enviar = (x = esRef.current) => { if (!faltam(ps, x)) onAnswer("allow", montarRespostas(ps, x)); };
+  const clicar = (i: number, label: string) => {
+    const x = mudar((v) => ({ ...v, [i]: escolher(ps[i], v[i], label) }));
+    setFoco(i);
+    if (respondeNoClique(ps)) enviar(x);
+  };
+  // Teclado (FR-006): 1–9 escolhem na pergunta em foco, Enter responde. Só com o cartão na tela.
+  useEffect(() => {
+    if (done) return;
+    raiz.current?.scrollIntoView({ block: "nearest" });
+    const k = (e: KeyboardEvent) => {
+      const alvo = e.target as HTMLElement;
+      if (alvo?.closest?.("textarea, input:not([type=checkbox]):not([type=radio])")) return;
+      const p = ps[foco];
+      const n = Number(e.key);
+      if (p && n >= 1 && n <= Math.min(9, p.options.length) && !e.ctrlKey && !e.metaKey && !e.altKey) { e.preventDefault(); clicar(foco, p.options[n - 1].label); }
+      else if (e.key === "Enter" && !e.shiftKey && !falta && raiz.current?.contains(document.activeElement ?? null)) { e.preventDefault(); enviar(); }
+    };
+    window.addEventListener("keydown", k);
+    return () => window.removeEventListener("keydown", k);
+  });
+
+  if (!ps.length) return <PermissionCardSemPerguntas item={item} onAnswer={onAnswer} />;
+  if (done) {
+    const r = item.respostas ?? item.input?.answers ?? {};
+    return (
+      <div className="perm done pergunta-feita">
+        <div className="perm-head"><MessageCircleQuestion size={15} /><b>{ps.length === 1 ? "Pergunta" : `${ps.length} perguntas`}</b>
+          {done === "deny" && <span className="tool-sum">você preferiu não responder</span>}</div>
+        {done !== "deny" && (
+          <ul className="pergunta-resumo">
+            {ps.map((p) => <li key={p.question}><span>{p.question}</span> <b>→ {r[p.question] ?? "—"}</b></li>)}
+          </ul>
+        )}
+      </div>
+    );
+  }
+  return (
+    <div className="perm pergunta" ref={raiz} tabIndex={-1}>
+      <div className="perm-head"><MessageCircleQuestion size={15} /><b>{ps.length === 1 ? "O agente tem uma pergunta" : `O agente tem ${ps.length} perguntas`}</b></div>
+      {ps.map((p, i) => (
+        <div key={i} className={`pergunta-bloco ${foco === i ? "foco" : ""}`} onFocus={() => setFoco(i)} onMouseDown={() => setFoco(i)}>
+          <div className="pergunta-titulo">
+            {p.header && <span className="pergunta-tag">{p.header}</span>}
+            <span>{p.question}</span>
+            {p.multiSelect && <span className="faint pergunta-multi">marque quantas quiser</span>}
+          </div>
+          <div className="pergunta-opcoes">
+            {p.options.map((o, j) => {
+              const on = es[i]?.sel.includes(o.label);
+              return (
+                <button key={o.label} className={`pergunta-opcao ${on ? "on" : ""}`} onClick={() => clicar(i, o.label)}>
+                  <span className={`pergunta-marca ${p.multiSelect ? "multi" : ""}`}>{on ? <Check size={11} /> : j < 9 ? j + 1 : ""}</span>
+                  <span className="pergunta-txt"><b>{o.label}</b>{o.description && o.description !== o.label && <small>{o.description}</small>}</span>
+                </button>
+              );
+            })}
+            <input className="input pergunta-outro" placeholder="Outra resposta…" value={es[i]?.outro ?? ""}
+              onChange={(e) => { const t = e.target.value; mudar((v) => ({ ...v, [i]: comOutro(p, v[i], t) })); }}
+              onKeyDown={(e) => { if (e.key === "Enter" && !falta) { e.preventDefault(); enviar(); } }} />
+          </div>
+        </div>
+      ))}
+      <div className="perm-actions">
+        {!respondeNoClique(ps) || es[0]?.outro ? (
+          <button className="btn primary" disabled={falta > 0} onClick={() => enviar()}>
+            <Check size={14} /> {falta ? (falta === 1 ? "Falta 1 resposta" : `Faltam ${falta} respostas`) : "Responder"}
+          </button>
+        ) : <span className="faint pergunta-dica">Clique numa opção para responder (ou tecle 1–{Math.min(9, ps[0].options.length)})</span>}
+        <button className="btn" onClick={() => onAnswer("deny")}>Pular</button>
+      </div>
+    </div>
+  );
+}
+
+/** AskUserQuestion sem perguntas legíveis: responde como permissão. */
+function PermissionCardSemPerguntas({ item, onAnswer }: { item: Extract<Item, { kind: "permission" }>; onAnswer: (c: "allow" | "deny") => void }) {
+  return <PermissionCard item={{ ...item, canAlways: false }} onAnswer={(c) => onAnswer(c === "deny" ? "deny" : "allow")} />;
+}
+
 export function PermissionCard({
   item, onAnswer, cwd,
 }: {
@@ -207,7 +302,7 @@ export const MessageItem = memo(function MessageItem({
   item, onPermission, cwd,
 }: {
   item: Item;
-  onPermission: (choice: "allow" | "always" | "deny") => void;
+  onPermission: (choice: "allow" | "always" | "deny", respostas?: Record<string, string>) => void;
   cwd?: string;
 }) {
   switch (item.kind) {
@@ -231,6 +326,7 @@ export const MessageItem = memo(function MessageItem({
     case "tool":
       return <ToolItem item={item} cwd={cwd} />;
     case "permission":
+      if (ehPerguntaComOpcoes(item.toolName)) return <QuestionCard item={item} onAnswer={onPermission} />;
       return <PermissionCard item={item} onAnswer={onPermission} cwd={cwd} />;
     case "notice":
       return (

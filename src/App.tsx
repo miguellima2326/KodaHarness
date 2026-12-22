@@ -496,17 +496,18 @@ export default function App() {
     for (const p of c.participantes) if (!p.espera) lancar(c, p);
   }, [lancar]);
 
-  const answer = useCallback((id: string, requestId: string, choice: "allow" | "always" | "deny", via?: "aviso" | "fila") => {
+  const answer = useCallback((id: string, requestId: string, choice: "allow" | "always" | "deny", via?: "aviso" | "fila", respostas?: Record<string, string>) => {
     const s = store.current.get(id);
     const item = s?.items.find((i) => i.kind === "permission" && i.requestId === requestId);
     if (!s || !item || item.kind !== "permission" || item.resolved) return;
     patch(id, (x) => ({
       ...x,
       status: x.items.some((i) => i.kind === "permission" && !i.resolved && i.requestId !== requestId) ? "waiting" : "running",
-      items: x.items.map((i) => (i.kind === "permission" && i.requestId === requestId ? { ...i, resolved: choice, via } : i)),
+      items: x.items.map((i) => (i.kind === "permission" && i.requestId === requestId ? { ...i, resolved: choice, via, respostas } : i)),
     }));
     try {
-      adapterOf(s.engine).answer(s, item, choice, ctxFor(id));
+      // Pergunta com opções: a resposta vai junto no input (specs/012, FR-002).
+      adapterOf(s.engine).answer(s, respostas ? { ...item, input: { ...item.input, answers: respostas } } : item, choice, ctxFor(id));
     } catch (e) {
       patch(id, (x) => ({ ...x, items: [...x.items, { kind: "notice", tone: "error", text: String(e) }] }));
     }
@@ -608,7 +609,7 @@ export default function App() {
           <Chat
             key={current.localId} s={current} home={home} showThinking={settings.showThinking}
             onSend={(t) => send(current.localId, t)}
-            onAnswer={(r, c) => answer(current.localId, r, c)}
+            onAnswer={(r, c, resp) => answer(current.localId, r, c, undefined, resp)}
             onInterrupt={() => interrupt(current.localId)}
             onStop={() => invoke("stop_process", { localId: current.localId })}
             onOption={(k, v) => setOption(current.localId, k, v)}
@@ -697,7 +698,7 @@ function Chat({
   home: string;
   showThinking: boolean;
   onSend: (t: string) => void;
-  onAnswer: (requestId: string, c: "allow" | "always" | "deny") => void;
+  onAnswer: (requestId: string, c: "allow" | "always" | "deny", respostas?: Record<string, string>) => void;
   onInterrupt: () => void;
   onStop: () => void;
   onNotice: (text: string, tone: "info" | "error") => void;
@@ -854,7 +855,7 @@ function Chat({
             <div className="hint">Sessão nova com <b>{adapterOf(s.engine).label}</b> em <b>{projectName(s.cwd, home)}</b>. Mande a primeira mensagem.</div>
           )}
           {items.map((it, i) => (
-            <MessageItem key={i} item={it} cwd={separar(s.cwd).path} onPermission={(c) => it.kind === "permission" && onAnswer(it.requestId, c)} />
+            <MessageItem key={i} item={it} cwd={separar(s.cwd).path} onPermission={(c, r) => it.kind === "permission" && onAnswer(it.requestId, c, r)} />
           ))}
           {showThinking && s.thinkBuf && <div className="thinking live"><div className="thinking-body">{s.thinkBuf}</div></div>}
           {s.streaming && <div className="msg assistant streaming"><Markdown text={s.streaming} /></div>}
