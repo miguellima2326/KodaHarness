@@ -1,9 +1,9 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Check, ChevronUp } from "lucide-react";
 import type { Option } from "../types";
 export type { Option };
 
-/** Seletor estilizado que abre para cima (fica no rodapé, no compositor). */
+/** Seletor estilizado. Abre para cima por padrão (compositor) ou para baixo com `down`; vira sozinho se não couber. */
 export function Select({
   value, options, onChange, title, down, wide,
 }: {
@@ -17,6 +17,16 @@ export function Select({
   const [open, setOpen] = useState(false);
   const [hi, setHi] = useState(0);
   const root = useRef<HTMLDivElement>(null);
+  const menu = useRef<HTMLDivElement>(null);
+  const [flip, setFlip] = useState({ right: false, vertical: false });
+
+  // Mantém o menu dentro da janela: alinha pela direita ou abre para o outro lado se não couber.
+  useLayoutEffect(() => {
+    if (!open) { setFlip({ right: false, vertical: false }); return; }
+    const m = menu.current?.getBoundingClientRect();
+    if (!m) return;
+    setFlip({ right: m.right > window.innerWidth - 8, vertical: m.bottom > window.innerHeight - 8 || m.top < 8 });
+  }, [open]);
   const cur = options.find((o) => o.id === value) ?? options[0] ?? { id: value, label: value };
   const Icon = cur.icon;
 
@@ -28,11 +38,12 @@ export function Select({
     return () => window.removeEventListener("mousedown", close);
   }, [open, options, value]);
 
+  const hasIcons = options.some((o) => o.icon);
   const pick = (id: string) => { onChange(id); setOpen(false); };
 
   return (
     <div
-      className={`sel ${open ? "open" : ""} ${down ? "down" : ""} ${wide ? "wide" : ""}`} ref={root}
+      className={`sel ${open ? "open" : ""} ${(down ? !flip.vertical : flip.vertical) ? "down" : ""} ${flip.right ? "right" : ""} ${wide ? "wide" : ""}`} ref={root}
       onKeyDown={(e) => {
         if (!open) return;
         if (e.key === "Escape") { e.stopPropagation(); setOpen(false); }
@@ -47,7 +58,7 @@ export function Select({
         <ChevronUp size={12} className="sel-chev" />
       </button>
       {open && (
-        <div className="sel-menu" role="listbox">
+        <div className="sel-menu" role="listbox" ref={menu}>
           {title && <div className="sel-title">{title}</div>}
           {options.map((o, i) => {
             const OIcon = o.icon;
@@ -57,7 +68,7 @@ export function Select({
                 className={`sel-opt ${i === hi ? "hi" : ""} ${o.tone ?? ""}`}
                 onMouseEnter={() => setHi(i)} onClick={() => pick(o.id)}
               >
-                <span className="sel-ico">{OIcon && <OIcon size={15} />}</span>
+                {hasIcons && <span className="sel-ico">{OIcon && <OIcon size={15} />}</span>}
                 <span className="sel-txt">
                   <span className="sel-label">{o.label}</span>
                   {o.hint && <span className="sel-hint">{o.hint}</span>}
