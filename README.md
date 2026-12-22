@@ -23,7 +23,8 @@ O **Koda** é um app desktop feito em [Tauri 2](https://tauri.app) (Rust + React
 
 | | |
 |---|---|
-| **Sessões em paralelo** | Claude Code, Codex, Antigravity (agy) e OpenCode ao mesmo tempo, agrupados por projeto, com o estado de cada um (pensando, escrevendo, esperando você). |
+| **Sessões em paralelo** | Claude Code, Codex, Antigravity (agy) e OpenCode ao mesmo tempo, agrupados por projeto, com o estado de cada um (pensando, escrevendo, esperando você). A barra lateral mostra só os projetos recentes, fechados; dá para **fixar** e **esconder** projetos (passe o mouse no nome) e as antigas ficam em "Ver mais antigas" e na busca. |
+| **Limites de uso** | O rodapé mostra os limites do agente em uso: 5 horas e semana do Claude, janelas do Codex, quando cada uma renova e créditos extras. |
 | **Histórico do Claude** | Abre e continua as conversas que já existem em `~/.claude/projects`. |
 | **Diffs de verdade** | Cada edição aparece como no terminal: número da linha, `−` removido, `+` adicionado e sintaxe colorida. |
 | **Permissões na conversa** | Aprovar, aprovar sempre ou negar, vendo o diff ou o comando antes. |

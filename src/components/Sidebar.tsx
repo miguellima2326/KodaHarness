@@ -1,8 +1,11 @@
 import { useMemo, useState } from "react";
-import { ChevronDown, FolderOpen, Plus, RefreshCw, Search, GitBranch, Settings, Puzzle, Server, Bot } from "lucide-react";
-import type { EngineId, Session, Usage } from "../types";
+import { ChevronDown, FolderOpen, Plus, RefreshCw, Search, GitBranch, Settings, Puzzle, Server, Bot, Pin, EyeOff, History } from "lucide-react";
+import type { EngineId, Session } from "../types";
+import type { Uso } from "../usage-logic";
+import { UsagePanel } from "./UsagePanel";
 import { adapterOf, ENGINE_ORDER } from "../engines";
-import { useSettings } from "../settings";
+import { updateSettings, useSettings } from "../settings";
+import { alternar, grupoAberto, organizar } from "../sidebar-logic";
 import { rotuloDaPasta } from "../remote";
 import { ehRemota, separar } from "../remote-logic";
 import { EngineBadge } from "./EngineBadge";
@@ -29,12 +32,12 @@ function StatusDot({ s }: { s: Session }) {
 }
 
 export function Sidebar({
-  sessions, selected, home, usage, view, onSelect, onNew, onRefresh, onView,
+  sessions, selected, home, usos, view, onSelect, onNew, onRefresh, onView,
 }: {
   sessions: Session[];
   selected?: string;
   home: string;
-  usage: Usage;
+  usos: Partial<Record<EngineId, Uso>>;
   view: string;
   onSelect: (id: string) => void;
   onNew: () => void;
@@ -44,29 +47,35 @@ export function Sidebar({
   const settings = useSettings();
   const [q, setQ] = useState("");
   const [filter, setFilter] = useState<EngineId | "all">("all");
-  const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
+  // Projetos abertos (o padrão é fechado; lembrado entre aberturas — specs/005).
+  const [abertos, setAbertos] = useState<Set<string>>(() => {
+    try { return new Set(JSON.parse(localStorage.getItem("koda.grupos.abertos") ?? "[]")); } catch { return new Set(); }
+  });
+  const [mostrarAntigas, setMostrarAntigas] = useState(false);
+  const alternarGrupo = (cwd: string) => setAbertos((a) => {
+    const n = new Set(a);
+    if (n.has(cwd)) n.delete(cwd); else n.add(cwd);
+    localStorage.setItem("koda.grupos.abertos", JSON.stringify([...n]));
+    return n;
+  });
+  const sb = settings.sidebar ?? {};
+  const dias = sb.dias ?? 7;
+  const fixados = sb.fixados ?? [];
+  const escondidos = sb.escondidos ?? [];
+  const mudarLista = (k: "fixados" | "escondidos", cwd: string) =>
+    updateSettings((x) => ({ ...x, sidebar: { ...(x.sidebar ?? {}), [k]: alternar(x.sidebar?.[k] ?? [], cwd) } }));
+  const cwdSelecionada = sessions.find((s) => s.localId === selected)?.cwd;
   const engines = ENGINE_ORDER.filter((e) => settings.engines[e].enabled || sessions.some((s) => s.engine === e));
 
-  const { active, groups } = useMemo(() => {
-    const ql = q.toLowerCase();
-    const filtered = sessions.filter(
-      (s) => (filter === "all" || s.engine === filter) && (!ql || s.title.toLowerCase().includes(ql) || s.cwd.toLowerCase().includes(ql)),
-    );
-    const active = filtered.filter((s) => s.live || s.status !== "idle");
-    const map = new Map<string, Session[]>();
-    for (const s of filtered) {
-      if (s.live || s.status !== "idle") continue;
-      if (!map.has(s.cwd)) map.set(s.cwd, []);
-      map.get(s.cwd)!.push(s);
-    }
-    const groups = [...map.entries()].sort((a, b) => b[1][0].updatedMs - a[1][0].updatedMs);
-    return { active, groups };
-  }, [sessions, q, filter]);
+  const lista = useMemo(
+    () => organizar(sessions, { busca: q, agente: filter, agora: Date.now(), dias, mostrarAntigas, fixados, escondidos }),
+    [sessions, q, filter, dias, mostrarAntigas, fixados, escondidos],
+  );
+  const active = lista.ativas;
+  const buscando = q.trim().length > 0;
 
-  const pct = usage.utilization != null ? Math.round(usage.utilization * 100) : null;
-  const resets = usage.resetsAt
-    ? new Date(usage.resetsAt * 1000).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })
-    : null;
+  // O painel de uso segue o agente da sessão aberta (ou o padrão).
+  const engineUso: EngineId = sessions.find((s) => s.localId === selected)?.engine ?? settings.defaultEngine;
 
   const row = (s: Session) => (
     <button
@@ -111,34 +120,46 @@ export function Sidebar({
             {active.map(row)}
           </div>
         )}
-        {groups.map(([cwd, list]) => {
-          const isCol = collapsed[cwd] ?? false;
+        {lista.grupos.map(({ cwd, sessoes: list, fixado }) => {
+          const aberto = grupoAberto(cwd, abertos, buscando, cwdSelecionada);
           const branch = list.find((s) => s.branch)?.branch;
           return (
             <div className="group" key={cwd}>
-              <button className="group-head" onClick={() => setCollapsed({ ...collapsed, [cwd]: !isCol })} title={cwd}>
-                <ChevronDown size={13} className={`chev ${isCol ? "" : "open"}`} />
-                <FolderOpen size={13} />
-                <span className="group-name">{projectName(cwd, home)}</span>
-                {rotuloDaPasta(cwd) && <span className="mach-tag" title={separar(cwd).path}><Server size={10} /> {rotuloDaPasta(cwd)}</span>}
-                {branch && <span className="branch"><GitBranch size={11} />{branch}</span>}
-                <span className="count">{list.length}</span>
-              </button>
-              {!isCol && list.slice(0, 30).map(row)}
+              <div className="group-head-wrap">
+                <button className="group-head" onClick={() => alternarGrupo(cwd)} title={cwd}>
+                  <ChevronDown size={13} className={`chev ${aberto ? "open" : ""}`} />
+                  {fixado ? <Pin size={12} className="pin-on" /> : <FolderOpen size={13} />}
+                  <span className="group-name">{projectName(cwd, home)}</span>
+                  {rotuloDaPasta(cwd) && <span className="mach-tag" title={separar(cwd).path}><Server size={10} /> {rotuloDaPasta(cwd)}</span>}
+                  {branch && <span className="branch"><GitBranch size={11} />{branch}</span>}
+                  <span className="count">{list.length}</span>
+                </button>
+                <span className="group-acts">
+                  <button className="icon-btn" title={fixado ? "Desafixar" : "Fixar no topo"} onClick={() => mudarLista("fixados", cwd)}><Pin size={12} /></button>
+                  <button className="icon-btn" title="Esconder este projeto (volta em Configurações)" onClick={() => mudarLista("escondidos", cwd)}><EyeOff size={12} /></button>
+                </span>
+              </div>
+              {aberto && list.slice(0, 30).map(row)}
             </div>
           );
         })}
-        {groups.length === 0 && <div className="side-empty">Nenhuma sessão{q ? " encontrada" : ""}.</div>}
+        {lista.grupos.length === 0 && active.length === 0 && (
+          <div className="side-empty">{buscando ? "Nenhuma sessão encontrada." : lista.antigas ? `Nada nos últimos ${dias} dias.` : "Nenhuma sessão."}</div>
+        )}
+        {!buscando && (lista.antigas > 0 || mostrarAntigas) && (
+          <button className="side-more" onClick={() => setMostrarAntigas(!mostrarAntigas)}>
+            <History size={12} /> {mostrarAntigas ? "Só as recentes" : `Ver mais antigas (${lista.antigas})`}
+          </button>
+        )}
+        {!buscando && lista.escondidos > 0 && (
+          <button className="side-more faint" onClick={() => onView("settings")} title="Configurações → Geral → Projetos escondidos">
+            <EyeOff size={12} /> {lista.escondidos === 1 ? "1 projeto escondido" : `${lista.escondidos} projetos escondidos`}
+          </button>
+        )}
       </div>
 
       <div className="side-foot">
-        <div className="usage" title="Uso da janela de 5 horas da assinatura do Claude">
-          <div className="usage-label">
-            <span>Limite 5h · Claude</span>
-            <span>{pct != null ? `${pct}%` : "—"}{resets ? ` · renova ${resets}` : ""}</span>
-          </div>
-          <div className="bar"><div className="fill" style={{ width: `${pct ?? 0}%` }} /></div>
-        </div>
+        <UsagePanel engine={engineUso} uso={usos[engineUso]} />
         <div className="foot-btns">
           <button className={`foot-btn icon ${view === "setup" ? "sel" : ""}`} onClick={() => onView("setup")} title="Agentes prontos? (instalar e entrar)"><Bot size={15} /></button>
           <button className={`foot-btn ${view === "extensions" ? "sel" : ""}`} onClick={() => onView("extensions")}><Puzzle size={15} /> Extensões</button>

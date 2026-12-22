@@ -15,8 +15,9 @@ import { KodaFace, KODA_LABEL, type KodaEstado } from "./components/KodaFace";
 import { adapterOf } from "./engines";
 import { claudeHistoryToItems } from "./engines/claude";
 import type { Ctx, Effects } from "./engines/base";
-import { getSettings, parseEnv, useSettings } from "./settings";
-import type { Item, Session, SessionMeta, Usage } from "./types";
+import { getSettings, parseEnv, useSettings, updateSettings } from "./settings";
+import type { EngineId, Item, Session, SessionMeta } from "./types";
+import { usoCodex, type Uso } from "./usage-logic";
 import { pastaParaExibir, remoteDe, rotuloDaPasta } from "./remote";
 import { programaRemoto, separar, tipoDoErro } from "./remote-logic";
 import { AgentsSetup } from "./components/AgentsSetup";
@@ -66,7 +67,21 @@ export default function App() {
   const [showNew, setShowNew] = useState(false);
   const [home, setHome] = useState("");
   const homeRef = useRef("");
-  const [usage, setUsage] = useState<Usage>({});
+  // Limites por agente, guardados para aparecer já ao abrir o Koda (specs/005, História 4).
+  const [usos, setUsos] = useState<Partial<Record<EngineId, Uso>>>(() => {
+    try { return JSON.parse(localStorage.getItem("koda.uso") ?? "{}"); } catch { return {}; }
+  });
+  const guardarUso = useCallback((engine: EngineId, u: Uso) => setUsos((x) => {
+    const n = { ...x, [engine]: u };
+    localStorage.setItem("koda.uso", JSON.stringify(n));
+    return n;
+  }), []);
+  const lerUsoCodex = useCallback(() => {
+    invoke<{ rate_limits: unknown; timestamp?: string } | null>("codex_rate_limits")
+      .then((r) => { const u = r && usoCodex(r.rate_limits, Date.parse(r.timestamp ?? "") || Date.now()); if (u) guardarUso("codex", u); })
+      .catch(() => {});
+  }, [guardarUso]);
+  useEffect(() => { lerUsoCodex(); }, [lerUsoCodex]);
 
   const commit = useCallback(() => {
     setSessions([...store.current.values()].sort((a, b) => b.updatedMs - a.updatedMs));
@@ -187,7 +202,8 @@ export default function App() {
         const fora = selectedRef.current !== localId || !document.hasFocus() || viewRef.current !== "chat";
         return fx.turnEnded && fora ? { ...next, unread: true } : next;
       });
-      if (fx.usage) setUsage(fx.usage);
+      if (fx.usage) guardarUso(adapter.id, fx.usage);
+      if (fx.turnEnded && adapter.id === "codex") setTimeout(lerUsoCodex, 1500);
       if (fx.notify) notify(localId, fx.notify);
       if (fx.turnEnded) save(localId);
     });
@@ -221,6 +237,9 @@ export default function App() {
   }, [patch]);
 
   const create = useCallback((o: NewSessionOpts) => {
+    // Sessão nova num projeto escondido: ele volta para a lista (specs/005).
+    if (getSettings().sidebar?.escondidos?.includes(o.cwd))
+      updateSettings((x) => ({ ...x, sidebar: { ...(x.sidebar ?? {}), escondidos: (x.sidebar?.escondidos ?? []).filter((c) => c !== o.cwd) } }));
     const id = crypto.randomUUID();
     store.current.set(id, {
       localId: id, engine: o.engine, cwd: o.cwd, branch: o.branch, title: "Nova sessão", updatedMs: Date.now(), items: [],
@@ -326,7 +345,7 @@ export default function App() {
   return (
     <div className="app">
       <Sidebar
-        sessions={sessions} selected={selected} home={home} usage={usage} view={view}
+        sessions={sessions} selected={selected} home={home} usos={usos} view={view}
         onSelect={select} onNew={() => setShowNew(true)} onRefresh={() => { refresh(); loadStored(); }}
         onView={(v) => setView(view === v ? "chat" : v)}
       />

@@ -26,6 +26,34 @@ const TIPOS: { id: keyof PrefsAviso; label: string }[] = [
 ];
 
 /** Tipos de aviso, som, tarefas rápidas e teste (specs/004, História 2). */
+/** Barra lateral: período e projetos escondidos (specs/005). */
+function SidebarPrefs({ home }: { home: string }) {
+  const s = useSettings();
+  const sb = s.sidebar ?? {};
+  const esc = sb.escondidos ?? [];
+  const set = (patch: Partial<NonNullable<typeof s.sidebar>>) => updateSettings((x) => ({ ...x, sidebar: { ...(x.sidebar ?? {}), ...patch } }));
+  const nome = (cwd: string) => (cwd === home ? "~" : cwd.replace(/^ssh:\/\/[^/]+/, "").split(/[\\/]/).filter(Boolean).pop() ?? cwd);
+  return (
+    <>
+      <Row title="Sessões na barra lateral" hint="Mostra só as recentes; as mais antigas ficam em &quot;Ver mais antigas&quot; e sempre aparecem na busca.">
+        <Select down value={String(sb.dias ?? 7)} onChange={(v) => set({ dias: Number(v) })} options={[
+          { id: "3", label: "Últimos 3 dias" }, { id: "7", label: "Últimos 7 dias" }, { id: "30", label: "Últimos 30 dias" }, { id: "0", label: "Todas" },
+        ]} />
+      </Row>
+      <Row title="Projetos escondidos" hint={esc.length ? "Escondidos pela barra lateral. Continuam aparecendo na busca." : "Nenhum. Para esconder, passe o mouse sobre um projeto na barra lateral."}>
+        <div className="hidden-list">
+          {esc.map((cwd) => (
+            <span key={cwd} className="hidden-item" title={cwd}>
+              {nome(cwd)}
+              <button className="link" onClick={() => set({ escondidos: esc.filter((c) => c !== cwd) })}>Mostrar</button>
+            </span>
+          ))}
+        </div>
+      </Row>
+    </>
+  );
+}
+
 function NotifyPrefs() {
   const s = useSettings();
   const p = { ...PREFS_PADRAO, ...(s.notify ?? {}) };
@@ -201,6 +229,7 @@ export function SettingsView({ home, onClose, onAgents }: { home: string; onClos
                 <Toggle on={s.notifications} onChange={(v) => updateSettings((x) => ({ ...x, notifications: v }))} />
               </Row>
               {s.notifications && <NotifyPrefs />}
+              <SidebarPrefs home={home} />
               <Row title="Mostrar raciocínio" hint="Exibe os blocos de raciocínio (recolhidos) na conversa.">
                 <Toggle on={s.showThinking} onChange={(v) => updateSettings((x) => ({ ...x, showThinking: v }))} />
               </Row>

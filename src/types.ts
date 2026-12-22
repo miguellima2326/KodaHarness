@@ -71,10 +71,6 @@ export interface SessionMeta {
   sizeBytes: number;
 }
 
-export interface Usage {
-  utilization?: number; // 0..1, janela de 5h
-  resetsAt?: number; // epoch s
-}
 
 export interface Hunk {
   oldStart: number;

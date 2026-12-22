@@ -2,6 +2,7 @@ import { Sparkles, Gem, Scale, Zap, Hand, FilePen, Map as MapIcon, ShieldOff, Wa
 import type { Item } from "../types";
 import { cacheCommands, cacheModels } from "../settings";
 import { modelosClaude } from "../agents-logic";
+import { usoClaude } from "../usage-logic";
 import type { FilePatch, SlashCommand } from "../types";
 import { endTurn, textOf, IS_WINDOWS, type Adapter } from "./base";
 
@@ -174,8 +175,7 @@ export const claude: Adapter = {
         return { ...s, dynModels: lista.map((m) => ({ ...m, icon: icone(m.id) })) };
       }
       case "rate_limit_event": {
-        const w = msg.rate_limit_info?.unifiedWindows?.five_hour;
-        fx.usage = { utilization: w?.utilization, resetsAt: w?.resetsAt ?? msg.rate_limit_info?.resetsAt };
+        fx.usage = usoClaude(msg.rate_limit_info) ?? undefined;
         return s;
       }
       case "result":

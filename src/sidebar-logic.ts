@@ -1,0 +1,74 @@
+/**
+ * Organização da barra lateral: ativas, projetos recentes, fixados e escondidos.
+ * Ver specs/005-barra-lateral-limpa. Puro (testado direto no Node).
+ */
+
+export type SessaoLista = { localId: string; cwd: string; title: string; engine: string; updatedMs: number; live: boolean; status: string };
+
+export type OpcoesLista = {
+  busca: string;
+  /** Filtro de agente ("all" = todos). */
+  agente: string;
+  agora: number;
+  /** Só sessões dos últimos N dias (0 = todas). */
+  dias: number;
+  mostrarAntigas: boolean;
+  fixados: string[];
+  escondidos: string[];
+};
+
+export type Grupo<S> = { cwd: string; sessoes: S[]; fixado: boolean };
+
+export type Lista<S> = {
+  ativas: S[];
+  grupos: Grupo<S>[];
+  /** Sessões fora do período que "Ver mais antigas" mostraria. */
+  antigas: number;
+  /** Projetos escondidos que têm sessões (fora da busca). */
+  escondidos: number;
+};
+
+export const ativa = (s: { live: boolean; status: string }) => s.live || s.status !== "idle";
+
+export function organizar<S extends SessaoLista>(sessoes: S[], o: OpcoesLista): Lista<S> {
+  const q = o.busca.trim().toLowerCase();
+  const buscando = q.length > 0;
+  const fix = new Set(o.fixados);
+  const esc = new Set(o.escondidos);
+  const limite = o.dias > 0 ? o.agora - o.dias * 86_400_000 : -Infinity;
+
+  const filtradas = sessoes.filter(
+    (s) => (o.agente === "all" || s.engine === o.agente) && (!buscando || s.title.toLowerCase().includes(q) || s.cwd.toLowerCase().includes(q)),
+  );
+  const ativas = filtradas.filter(ativa);
+
+  const mapa = new Map<string, S[]>();
+  let antigas = 0;
+  const escondidosComSessao = new Set<string>();
+  for (const s of filtradas) {
+    if (ativa(s)) continue;
+    if (!buscando && esc.has(s.cwd)) { escondidosComSessao.add(s.cwd); continue; }
+    const recente = s.updatedMs >= limite;
+    if (!buscando && !recente && !fix.has(s.cwd) && !o.mostrarAntigas) { antigas++; continue; }
+    if (!mapa.has(s.cwd)) mapa.set(s.cwd, []);
+    mapa.get(s.cwd)!.push(s);
+  }
+  for (const l of mapa.values()) l.sort((a, b) => b.updatedMs - a.updatedMs);
+  const grupos = [...mapa.entries()]
+    .map(([cwd, l]) => ({ cwd, sessoes: l, fixado: fix.has(cwd) }))
+    .sort((a, b) => Number(b.fixado) - Number(a.fixado) || b.sessoes[0].updatedMs - a.sessoes[0].updatedMs);
+  return { ativas, grupos, antigas, escondidos: escondidosComSessao.size };
+}
+
+/** Grupo aberto? O padrão é fechado; buscar abre tudo; o projeto da sessão selecionada abre sozinho. */
+export function grupoAberto(cwd: string, abertos: Set<string>, buscando: boolean, cwdSelecionada?: string): boolean {
+  return buscando || abertos.has(cwd) || cwd === cwdSelecionada;
+}
+
+/** Liga/desliga um item numa lista sem repetir. */
+export function alternar(lista: string[], item: string, ligar?: boolean): string[] {
+  const tem = lista.includes(item);
+  const quer = ligar ?? !tem;
+  if (quer === tem) return lista;
+  return quer ? [...lista, item] : lista.filter((x) => x !== item);
+}
