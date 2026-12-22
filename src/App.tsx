@@ -2,7 +2,10 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { Power, FolderOpen, GitBranch, Plus, SquareTerminal, GitCompareArrows, X, Server, Play, Square, Wrench, ExternalLink, Loader2, Check, AlertCircle, Columns3 } from "lucide-react";
-import { TerminalPane, closeTerminal } from "./components/Terminal";
+import { TerminalPane, closeTerminal, rodarNoTerminal } from "./components/Terminal";
+import { SpecsView } from "./components/SpecsView";
+import { lerSkill } from "./sdd";
+import { COMANDO_INSTALAR, mensagemDoPasso, type Passo } from "./sdd-logic";
 import { PrepDialog } from "./components/PrepDialog";
 import { GastoChip } from "./components/GastoChip";
 import { issuesGuardadas, tituloDaSessao } from "./issue-logic";
@@ -42,7 +45,7 @@ import { avisar, mostrarNumero, ouvirAcoes, ouvirCliques } from "./notify";
 import { botoesDoAviso, chaveDoPedido, lerChave, pendentes, riscoDoPedido } from "./aprovar-logic";
 import "./App.css";
 
-type View = "chat" | "settings" | "extensions" | "setup" | "compare" | "uso";
+type View = "chat" | "settings" | "extensions" | "setup" | "compare" | "uso" | "specs";
 
 /** Estado do rosto do Koda para uma sessão. */
 function kodaEstado(s: Session): KodaEstado {
@@ -361,13 +364,13 @@ export default function App() {
     }
   }, [patch, start, ctxFor, save]);
 
-  const send = useCallback((id: string, text: string) => {
+  const send = useCallback((id: string, text: string, resumo?: string) => {
     const s = store.current.get(id)!;
     const esperando = s.prep && !s.prep.seguir && (s.prep.estado === "copiando" || s.prep.estado === "rodando");
     patch(id, (x) => ({
       ...x, updatedMs: Date.now(),
-      title: x.title === "Nova sessão" ? text.slice(0, 60) : x.title,
-      items: [...x.items, { kind: "user", text }],
+      title: x.title === "Nova sessão" ? (resumo ?? text).slice(0, 60) : x.title,
+      items: [...x.items, { kind: "user", text, resumo }],
       rascunho: undefined,
       prep: esperando && x.prep ? { ...x.prep, fila: [...(x.prep.fila ?? []), text] } : x.prep,
     }));
@@ -450,6 +453,35 @@ export default function App() {
     }, false);
     send(id, c.tarefa);
   }, [create, send]);
+
+  /** Passo do Spec Kit (specs/011): na sessão da feature ou numa nova, com qualquer agente. */
+  const passoSdd = useCallback(async (raiz: string, passo: Passo, args: string, engine: EngineId, localId?: string): Promise<string> => {
+    let id = localId && store.current.has(localId) ? localId : undefined;
+    if (!id) {
+      const cfg = getSettings().engines[engine];
+      id = create({ engine, cwd: raiz, model: cfg.defaultModel, permissionMode: cfg.defaultMode }, false);
+    }
+    const s = store.current.get(id)!;
+    const skill = s.engine === "claude" ? null : await lerSkill(raiz, passo);
+    const m = mensagemDoPasso(passo, s.engine, args, skill);
+    send(id, m.texto, m.resumo);
+    return id;
+  }, [create, send]);
+
+  /** Instala o Spec Kit no terminal de uma sessão do projeto, à vista (specs/011, História 4). */
+  const instalarSdd = useCallback((raiz: string): boolean => {
+    const s = [...store.current.values()].filter((x) => x.cwd === raiz || x.cwd.startsWith(raiz + "/")).sort((a, b) => b.updatedMs - a.updatedMs)[0];
+    if (!s) return false;
+    const tab = `${s.localId}-sdd`;
+    const tabs = termTabs.get(s.localId) ?? [`${s.localId}-1`];
+    if (!tabs.includes(tab)) termTabs.set(s.localId, [tab, ...tabs.filter((t) => t !== tab)]);
+    abrirAba.set(s.localId, tab);
+    rodarNoTerminal(tab, raiz, COMANDO_INSTALAR);
+    setSelected(s.localId);
+    setView("chat");
+    window.dispatchEvent(new CustomEvent("koda-term", { detail: { localId: s.localId, tab } }));
+    return true;
+  }, []);
 
   const comparar = useCallback((n: NovaComparacao) => {
     const c: Comparacao = { id: crypto.randomUUID().replace(/-/g, ""), tarefa: n.tarefa, raiz: n.raiz, origem: n.origem, base: n.base, participantes: n.participantes, criadaMs: Date.now(), issue: n.issue };
@@ -561,6 +593,9 @@ export default function App() {
             onAviso={(text, tone) => setCmpAviso({ text, tone })}
             onFechar={() => { mudarComparacao(cmpSel!, () => null); setView("chat"); }}
           />
+        ) : view === "specs" ? (
+          <SpecsView sessoes={sessions} home={home} cwdInicial={selected ? store.current.get(selected)?.cwd : undefined}
+            onPasso={passoSdd} onAbrir={select} onInstalar={instalarSdd} onClose={() => setView("chat")} />
         ) : view === "uso" ? (
           <UsoView sessoes={sessions} home={home} onAbrir={select} onClose={() => setView("chat")} />
         ) : view === "setup" ? (
