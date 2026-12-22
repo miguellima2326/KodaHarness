@@ -65,3 +65,9 @@ test("participantes padrão e etapas", () => {
   assert.equal(duracao(125000), "2min 5s");
   assert.equal(duracao(3725000), "1h 2min");
 });
+
+test("título da comparação vindo de issue", async () => {
+  const { tituloDaComparacao } = await import("../src/comparar-logic.ts");
+  assert.equal(tituloDaComparacao({ tarefa: "Resolva a issue #12: X\nLink: u", issue: { numero: 12, titulo: "X" } }), "#12 X");
+  assert.equal(tituloDaComparacao({ tarefa: "faça algo" }), "faça algo");
+});

@@ -1,9 +1,11 @@
 import { useEffect, useState } from "react";
+import { IssuePicker } from "./IssuePicker";
+import { mensagemDaIssue, nomeDaIssue, type IssueCompleta, type IssueVinculada } from "../issue-logic";
 import { open } from "@tauri-apps/plugin-dialog";
 import { invoke } from "@tauri-apps/api/core";
-import { FolderOpen, X, AlertCircle, GitBranchPlus, Laptop, Server, Wrench } from "lucide-react";
+import { FolderOpen, X, AlertCircle, GitBranchPlus, Laptop, Server, Wrench, CircleDot } from "lucide-react";
 import { createWorktree, git } from "../git";
-import type { EngineId } from "../types";
+import type { EngineId, Session } from "../types";
 import { adapterOf, ENGINE_ORDER, modelOptions, modeOptions } from "../engines";
 import { useSettings } from "../settings";
 import { EngineBadge } from "./EngineBadge";
@@ -15,10 +17,12 @@ import { carregarPreparacao, raizDoRepo, salvarPreparacao, type PrepCarregada } 
 import type { Preparacao } from "../worktree-logic";
 import { PrepDialog } from "./PrepDialog";
 
-export interface NewSessionOpts { engine: EngineId; cwd: string; model: string; permissionMode: string; branch?: string; prep?: { raiz: string; prep: Preparacao } }
+export interface NewSessionOpts { engine: EngineId; cwd: string; model: string; permissionMode: string; branch?: string; prep?: { raiz: string; prep: Preparacao }; issue?: { vinculada: IssueVinculada; mensagem: string; avisar: boolean } }
 
-export function NewSession({ home, onCreate, onClose }: {
+export function NewSession({ home, sessoes, onCreate, onAbrirSessao, onClose }: {
   home: string;
+  sessoes: Session[];
+  onAbrirSessao: (id: string) => void;
   onCreate: (o: NewSessionOpts) => void;
   onClose: () => void;
 }) {
@@ -44,6 +48,8 @@ export function NewSession({ home, onCreate, onClose }: {
   const [isRepo, setIsRepo] = useState(false);
   const [wt, setWt] = useState(localStorage.getItem("cockpit.worktree") === "1");
   const [wtName, setWtName] = useState("");
+  const [issue, setIssue] = useState<{ c: IssueCompleta; avisar: boolean } | null>(null);
+  const [verIssues, setVerIssues] = useState(false);
   const [creating, setCreating] = useState(false);
   const [err, setErr] = useState("");
   // Preparação do worktree (specs/006): mostrada antes de criar; a sugerida vira a do projeto ao confirmar.
@@ -66,6 +72,7 @@ export function NewSession({ home, onCreate, onClose }: {
 
   useEffect(() => {
     setIsRepo(false);
+    setIssue((i) => { if (i) setWtName(""); return null; });
     if (cwd) git(cwd, ["rev-parse", "--is-inside-work-tree"]).then((r) => setIsRepo(r.code === 0)).catch(() => {});
   }, [cwd]);
 
@@ -74,7 +81,11 @@ export function NewSession({ home, onCreate, onClose }: {
     if (m) salvarMaquina({ ...m, lastDir: rpath });
     else localStorage.setItem("cockpit.lastDir", cwd);
     localStorage.setItem("cockpit.worktree", wt ? "1" : "0");
-    if (!(wt && isRepo)) return onCreate({ engine, cwd, model, permissionMode: mode });
+    const iss: NewSessionOpts["issue"] = issue ? {
+      vinculada: { numero: issue.c.number, titulo: issue.c.title, url: issue.c.url },
+      mensagem: mensagemDaIssue(issue.c), avisar: issue.avisar,
+    } : undefined;
+    if (!(wt && isRepo)) return onCreate({ engine, cwd, model, permissionMode: mode, issue: iss });
     setCreating(true);
     setErr("");
     const name = wtName.trim() || `${engine}-${new Date().toISOString().slice(5, 16).replace(/[-T:]/g, "")}`;
@@ -87,7 +98,7 @@ export function NewSession({ home, onCreate, onClose }: {
       if (prepC.origem === "sugerida") await salvarPreparacao(raiz, prepC.prep, false).catch(() => {});
       prep = { raiz, prep: prepC.prep };
     }
-    onCreate({ engine, cwd: r.path, model, permissionMode: mode, branch: r.branch, prep });
+    onCreate({ engine, cwd: r.path, model, permissionMode: mode, branch: r.branch, prep, issue: iss });
   };
 
   useEffect(() => { setModel(cfg.defaultModel); setMode(cfg.defaultMode); }, [engine]);
@@ -154,6 +165,31 @@ export function NewSession({ home, onCreate, onClose }: {
         <button className="path-pick" onClick={pick}>
           <FolderOpen size={15} /> <span>{display || "Escolher pasta…"}</span>
         </button>
+
+        {isRepo && (
+          <div className="issue-pick-row">
+            {issue ? (
+              <span className="issue-escolhida" title={issue.c.url}>
+                <CircleDot size={13} /> <b>#{issue.c.number}</b> {issue.c.title}
+                <button className="icon-btn sm" title="Não usar issue" onClick={() => { setIssue(null); setWtName(""); }}><X size={12} /></button>
+              </span>
+            ) : null}
+            {issue ? (
+              <small className="faint issue-dica">A issue vai pronta na caixa de mensagem: revise e envie.</small>
+            ) : (
+              <button className="btn sm" onClick={() => setVerIssues(true)}><CircleDot size={13} /> A partir de uma issue</button>
+            )}
+          </div>
+        )}
+        {verIssues && (
+          <IssuePicker cwd={cwd} sessoes={sessoes}
+            onAbrirSessao={(id) => { setVerIssues(false); onAbrirSessao(id); }}
+            onClose={() => setVerIssues(false)}
+            onEscolher={(c, avisar) => {
+              setIssue({ c, avisar }); setVerIssues(false);
+              setWt(true); setWtName(nomeDaIssue(c.number, c.title));
+            }} />
+        )}
 
         <div className="row-fields">
           <div>

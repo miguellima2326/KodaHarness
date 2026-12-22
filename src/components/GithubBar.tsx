@@ -3,6 +3,7 @@ import { GitPullRequest, CircleCheck, CircleX, CircleDot, Circle, ExternalLink, 
 import { abrirNoNavegador, ghEstado, logDaFalha, prDaBranch, verificacoes } from "../github";
 import { mensagemDeFalha, precisaBranchNova, resumoDasVerificacoes, type GhEstado, type PrDaSessao, type Resumo, type Verificacao } from "../github-logic";
 import { OpenPrDialog } from "./OpenPrDialog";
+import type { IssueVinculada } from "../issue-logic";
 
 const SITUACAO: Record<PrDaSessao["situacao"], string> = { rascunho: "rascunho", aberto: "aberto", aceito: "aceito", fechado: "fechado" };
 const RESUMO: Record<Resumo, { txt: string; Icon: typeof Circle; cls: string }> = {
@@ -17,12 +18,13 @@ const IS_WIN = navigator.userAgent.includes("Windows");
  * Faixa do GitHub no painel de alterações: PR da branch, esteira, "Abrir PR" e
  * "Enviar falha ao agente". Só consulta o GitHub enquanto o painel está aberto.
  */
-export function GithubBar({ cwd, branch, arquivos, ahead, tituloSessao, busy, refreshKey, isWorktree, onSendToAgent, onAskRemoveWorktree }: {
+export function GithubBar({ cwd, branch, arquivos, ahead, tituloSessao, issue, busy, refreshKey, isWorktree, onSendToAgent, onAskRemoveWorktree }: {
   cwd: string;
   branch: string;
   arquivos: string[];
   ahead: number;
   tituloSessao: string;
+  issue?: IssueVinculada;
   busy: boolean;
   refreshKey: string;
   isWorktree: boolean;
@@ -96,6 +98,11 @@ export function GithubBar({ cwd, branch, arquivos, ahead, tituloSessao, busy, re
   return (
     <div className="gh-bar">
       <div className="gh-row">
+        {issue && (
+          <button className="gh-pr gh-issue" onClick={() => abrirNoNavegador(issue.url)} title={`Issue #${issue.numero}: ${issue.titulo}`}>
+            <CircleDot size={13} /> #{issue.numero} <ExternalLink size={11} />
+          </button>
+        )}
         {pr ? (
           <>
             <button className="gh-pr" onClick={() => abrirNoNavegador(pr.url)} title={`${pr.titulo}\n${pr.origem} → ${pr.destino}`}>
@@ -144,7 +151,7 @@ export function GithubBar({ cwd, branch, arquivos, ahead, tituloSessao, busy, re
       {dialog && (
         <OpenPrDialog
           cwd={cwd} repo={repo.nomeComDono} branchPadrao={repo.branchPadrao}
-          tituloSessao={tituloSessao} arquivos={arquivos}
+          tituloSessao={tituloSessao} arquivos={arquivos} issue={issue}
           onClose={() => { setDialog(false); atualizar(); }}
           onDone={() => atualizar()}
         />
