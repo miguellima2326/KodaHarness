@@ -31,6 +31,7 @@ O **Koda** é um app desktop feito em [Tauri 2](https://tauri.app) (Rust + React
 | **Plugins e MCP** | Plugins, marketplaces e servidores MCP do Claude Code numa tela só. |
 | **Terminal embutido** | Terminal com abas na pasta da sessão (<kbd>Ctrl</kbd>+<kbd>'</kbd>). |
 | **Revisão de alterações** | Arquivos alterados no git com diff, **comentários por linha que voltam para o agente** e commit (<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>G</kbd>). |
+| **GitHub na sessão** | Botão **Abrir PR** (cria a branch, faz o commit com a sua identidade, envia e abre o PR), situação do PR e da esteira (✅/❌) e **"Enviar falha ao agente"** com o log do erro. Usa a [CLI do GitHub](https://cli.github.com) já logada; o merge fica sempre com você. |
 | **Worktree por sessão** | Cada agente pode trabalhar numa cópia isolada do repositório, numa branch `koda/<nome>`. |
 
 ## Instalação
