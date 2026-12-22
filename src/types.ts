@@ -27,6 +27,8 @@ export type Item =
       resolved?: "allow" | "always" | "deny";
       /** Respondido fora da conversa (specs/010). */
       via?: "aviso" | "fila";
+      /** Respostas dadas a uma pergunta com opções (specs/012). */
+      respostas?: Record<string, string>;
     };
 
 export type Status = "idle" | "running" | "waiting";

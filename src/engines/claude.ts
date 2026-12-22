@@ -102,7 +102,7 @@ export const claude: Adapter = {
 
   answer(_s, item, choice, ctx) {
     const decision: any = choice === "deny"
-      ? { behavior: "deny", message: "O usuário negou esta ação." }
+      ? { behavior: "deny", message: item.toolName === "AskUserQuestion" ? "O usuário preferiu não responder a estas perguntas." : "O usuário negou esta ação." }
       : { behavior: "allow", updatedInput: item.input };
     if (choice === "always" && item.raw) decision.updatedPermissions = item.raw;
     ctx.write({

@@ -12,6 +12,7 @@ import { OpenPrDialog } from "./OpenPrDialog";
 import { parseUnified } from "../git";
 import { ghEstado } from "../github";
 import { descreverPermissao } from "../notify-logic";
+import { ehPerguntaComOpcoes } from "../pergunta-logic";
 import { rodarComando } from "../worktree";
 import { descartarWorktree, diffEntre, mudarComparacao, resumoDoParticipante, trazerAlteracoes } from "../comparar";
 import {
@@ -169,8 +170,12 @@ export function CompareView({ c, sessoes, home, onAbrir, onAnswer, onSend, onCha
                     <div key={it.requestId} className="cmp-perm">
                       <span className="cmp-perm-txt"><ShieldQuestion size={13} /> {descreverPermissao(it.toolName, it.input)}</span>
                       <span className="cmp-perm-acts">
-                        <button className="btn sm primary" onClick={() => onAnswer(s.localId, it.requestId, "allow")}>Permitir</button>
-                        <button className="btn sm" onClick={() => onAnswer(s.localId, it.requestId, "deny")}>Negar</button>
+                        {ehPerguntaComOpcoes(it.toolName) ? (
+                          <button className="btn sm primary" onClick={() => onAbrir(s.localId)}>Responder</button>
+                        ) : <>
+                          <button className="btn sm primary" onClick={() => onAnswer(s.localId, it.requestId, "allow")}>Permitir</button>
+                          <button className="btn sm" onClick={() => onAnswer(s.localId, it.requestId, "deny")}>Negar</button>
+                        </>}
                       </span>
                     </div>
                   ))}

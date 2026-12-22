@@ -1090,3 +1090,28 @@ button.link { color: var(--accent); text-decoration: underline; padding: 0; font
 .specs-desc { width: 100%; box-sizing: border-box; resize: vertical; }
 .specs-branch { margin: 0; font-size: 12px; color: #f0c36b; }
 .specs-view .modal { width: min(560px, 94vw); }
+
+/* ---------- perguntas com opções (specs/012) ---------- */
+.perm.pergunta { border-color: color-mix(in srgb, var(--accent) 45%, var(--line-2)); }
+.perm.pergunta:focus { outline: none; }
+.pergunta-bloco { padding: 10px 12px; border-top: 1px solid var(--line-2); display: flex; flex-direction: column; gap: 8px; }
+.pergunta-titulo { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; font-size: 14px; font-weight: 500; }
+.pergunta-tag { font-size: 10.5px; text-transform: uppercase; letter-spacing: .05em; padding: 1px 7px; border-radius: 99px; background: var(--panel-2); color: var(--muted); font-weight: 600; }
+.pergunta-multi { font-size: 11.5px; font-weight: 400; }
+.pergunta-opcoes { display: flex; flex-direction: column; gap: 5px; }
+.pergunta-opcao { display: flex; align-items: flex-start; gap: 10px; padding: 8px 10px; border: 1px solid var(--line-2); border-radius: 9px; background: var(--panel); color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+.pergunta-opcao:hover { border-color: color-mix(in srgb, var(--accent) 50%, var(--line-2)); }
+.pergunta-opcao.on { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 9%, var(--panel)); }
+.pergunta-marca { flex: none; width: 18px; height: 18px; margin-top: 1px; border-radius: 50%; border: 1px solid var(--line-2); display: grid; place-items: center; font-size: 10.5px; color: var(--muted); font-family: var(--mono); }
+.pergunta-marca.multi { border-radius: 5px; }
+.pergunta-opcao.on .pergunta-marca { background: var(--accent); border-color: var(--accent); color: #111; }
+.pergunta-txt { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.pergunta-txt b { font-weight: 500; font-size: 13.5px; }
+.pergunta-txt small { color: var(--muted); font-size: 12px; line-height: 1.45; }
+.pergunta-outro { font-size: 13px; }
+.pergunta-dica { font-size: 12px; }
+.pergunta-resumo { margin: 0; padding: 4px 14px 10px 34px; display: flex; flex-direction: column; gap: 3px; font-size: 13px; }
+.pergunta-resumo span { color: var(--muted); }
+.pergunta-resumo b { font-weight: 500; }
+.perm.done.pergunta-feita { display: flex; flex-direction: column; align-items: stretch; }
+.perm.done.pergunta-feita .pergunta-resumo { padding-left: 36px; }

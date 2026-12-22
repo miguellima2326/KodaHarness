@@ -62,6 +62,10 @@ export function descreverPermissao(tool: string | undefined, input: any): string
     case "WebSearch": return i.query ? `quer pesquisar "${curto(String(i.query), 60)}"` : "quer pesquisar na web";
     case "ExitPlanMode": return "quer que você aprove o plano";
     case "Task": case "Agent": return "quer iniciar um subagente";
+    case "AskUserQuestion": {
+      const q = Array.isArray(i.questions) ? i.questions : [];
+      return q.length > 1 ? `tem ${q.length} perguntas para você` : q[0]?.question ? `pergunta: ${curto(String(q[0].question), 80)}` : "tem uma pergunta";
+    }
   }
   const mcp = /^mcp__(.+?)__(.+)$/.exec(t);
   if (mcp) return `quer usar ${mcp[2]} (${mcp[1]})`;
