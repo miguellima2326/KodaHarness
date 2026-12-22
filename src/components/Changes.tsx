@@ -3,6 +3,7 @@ import { ChevronRight, ChevronDown, RefreshCw, GitBranch, GitCommitHorizontal, S
 import type { FilePatch } from "../types";
 import { commitAll, fileDiff, removeWorktree, repoState, worktreeInfo, type ChangedFile, type RepoState, type WorktreeInfo } from "../git";
 import { DiffView, type LineRef } from "./Code";
+import { GithubBar } from "./GithubBar";
 
 type Note = { path: string; line: number; side: "old" | "new"; snippet: string; text: string };
 const keyOf = (path: string, r: { line: number; side: string }) => `${path}:${r.side}:${r.line}`;
@@ -20,8 +21,9 @@ const STATUS_TITLE: Record<ChangedFile["status"], string> = {
 };
 
 /** Painel de arquivos alterados no repositório da sessão: diff, comentários por linha e commit. */
-export function ChangesPanel({ cwd, refreshKey, busy, onSendReview, onClose, onWorktreeRemoved }: {
+export function ChangesPanel({ cwd, title, refreshKey, busy, onSendReview, onClose, onWorktreeRemoved }: {
   cwd: string;
+  title: string;
   refreshKey: string;
   busy: boolean;
   onSendReview: (text: string) => void;
@@ -184,6 +186,15 @@ export function ChangesPanel({ cwd, refreshKey, busy, onSendReview, onClose, onW
             </div>
           )}
         </div>
+      )}
+
+      {repo.kind === "repo" && (
+        <GithubBar
+          cwd={repo.root} branch={repo.branch} ahead={repo.ahead} tituloSessao={title}
+          arquivos={repo.files.map((f) => f.path)} busy={busy} refreshKey={refreshKey}
+          isWorktree={!!wt} onSendToAgent={onSendReview}
+          onAskRemoveWorktree={() => { setWtAsk(true); setWtErr(""); }}
+        />
       )}
 
       {repo.kind === "none" ? (
