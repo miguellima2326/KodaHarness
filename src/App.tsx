@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { Power, FolderOpen, GitBranch, Plus, SquareTerminal, GitCompareArrows, X, Server, Play, Square, Wrench, ExternalLink, Loader2, Check, AlertCircle, Columns3 } from "lucide-react";
@@ -38,7 +38,8 @@ import { programaRemoto, separar, tipoDoErro } from "./remote-logic";
 import { AgentsSetup } from "./components/AgentsSetup";
 import { verificarAgentes } from "./agents";
 import { classificar, deveAvisar, montarAviso, pendencias, prefsDe, type EventoBruto } from "./notify-logic";
-import { avisar, mostrarNumero, ouvirCliques } from "./notify";
+import { avisar, mostrarNumero, ouvirAcoes, ouvirCliques } from "./notify";
+import { botoesDoAviso, chaveDoPedido, lerChave, pendentes, riscoDoPedido } from "./aprovar-logic";
 import "./App.css";
 
 type View = "chat" | "settings" | "extensions" | "setup" | "compare" | "uso";
@@ -193,7 +194,16 @@ export default function App() {
     if (!deveAvisar(e.kind, prefs, duracao, olhando)) return;
     const maq = rotuloDaPasta(s.cwd) || undefined;
     const proj = projectName(s.cwd, homeRef.current) + (maq ? ` (${maq})` : "");
-    avisar(montarAviso(id, adapterOf(s.engine).label, proj, e, maq), () => prefsDe(getSettings().notifications, getSettings().notify).sound);
+    const aviso = montarAviso(id, adapterOf(s.engine).label, proj, e, maq);
+    // Pedido de permissão: botões no aviso; arriscado não tem Permitir (specs/010).
+    if (e.kind === "permission" && e.requestId) {
+      let pasta = s.cwd;
+      try { pasta = remoteDe(s.cwd).path; } catch { /* pasta inválida: usa como está */ }
+      const risco = riscoDoPedido(e.tool, e.input, pasta);
+      if (risco) aviso.corpo = `${aviso.corpo}\nPedido arriscado (${risco}): abra o Koda para permitir.`;
+      aviso.pedido = { chave: chaveDoPedido(id, e.requestId), botoes: botoesDoAviso(risco) };
+    }
+    avisar(aviso, () => prefsDe(getSettings().notifications, getSettings().notify).sound);
   }, []);
 
   const refresh = useCallback(async () => {
@@ -454,14 +464,14 @@ export default function App() {
     for (const p of c.participantes) if (!p.espera) lancar(c, p);
   }, [lancar]);
 
-  const answer = useCallback((id: string, requestId: string, choice: "allow" | "always" | "deny") => {
+  const answer = useCallback((id: string, requestId: string, choice: "allow" | "always" | "deny", via?: "aviso" | "fila") => {
     const s = store.current.get(id);
     const item = s?.items.find((i) => i.kind === "permission" && i.requestId === requestId);
     if (!s || !item || item.kind !== "permission" || item.resolved) return;
     patch(id, (x) => ({
       ...x,
       status: x.items.some((i) => i.kind === "permission" && !i.resolved && i.requestId !== requestId) ? "waiting" : "running",
-      items: x.items.map((i) => (i.kind === "permission" && i.requestId === requestId ? { ...i, resolved: choice } : i)),
+      items: x.items.map((i) => (i.kind === "permission" && i.requestId === requestId ? { ...i, resolved: choice, via } : i)),
     }));
     try {
       adapterOf(s.engine).answer(s, item, choice, ctxFor(id));
@@ -498,6 +508,28 @@ export default function App() {
     if (store.current.has(id)) select(id);
   }), [select]);
 
+  // Fila de pedidos esperando em todas as sessões (specs/010, História 3).
+  const pedidos = useMemo(() => pendentes(sessions, (c) => { try { return remoteDe(c).path; } catch { return c; } }), [sessions]);
+
+  // Botões do aviso de pedido (specs/010): responde sem abrir o Koda; pedido já respondido,
+  // arriscado ou "Abrir" só traz a sessão para frente (FR-003/FR-004).
+  useEffect(() => ouvirAcoes((chave, acao) => {
+    const k = lerChave(chave);
+    const s = k && store.current.get(k.localId);
+    if (!k || !s) return;
+    const item = s.items.find((i) => i.kind === "permission" && i.requestId === k.requestId);
+    const aberto = item?.kind === "permission" && !item.resolved;
+    let pasta = s.cwd;
+    try { pasta = remoteDe(s.cwd).path; } catch { /* usa como está */ }
+    const risco = item?.kind === "permission" ? riscoDoPedido(item.toolName, item.input, pasta) : null;
+    if (aberto && (acao === "deny" || (acao === "allow" && !risco))) {
+      answer(k.localId, k.requestId, acao, "aviso");
+      return;
+    }
+    invoke("focus_main").catch(() => {});
+    select(k.localId);
+  }), [answer, select]);
+
   // Voltar para a janela: a sessão aberta deixa de contar como "não lida".
   useEffect(() => {
     const f = () => {
@@ -518,6 +550,7 @@ export default function App() {
         onView={(v) => setView(view === v ? "chat" : v)}
         comparacoes={comparacoes} cmpSel={view === "compare" ? cmpSel : null}
         onNewCmp={() => setShowNewCmp(true)} onCmp={(id) => { setCmpSel(id); setView("compare"); }}
+        pedidos={pedidos} onResponder={(p, c) => answer(p.localId, p.requestId, c, "fila")}
       />
       <main className="main">
         {view === "compare" && comparacoes.some((c) => c.id === cmpSel) ? (

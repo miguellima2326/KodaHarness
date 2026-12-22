@@ -1811,6 +1811,7 @@ dependencies = [
  "tauri-plugin-dialog",
  "tauri-plugin-notification",
  "tauri-plugin-opener",
+ "tauri-winrt-notification",
  "uuid",
  "which",
  "zbus 5.19.0",

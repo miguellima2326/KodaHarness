@@ -1,6 +1,7 @@
 mod engine;
 mod files;
 mod attention;
+mod aviso_botoes;
 mod usage;
 mod history;
 mod pty;
@@ -47,6 +48,7 @@ pub fn run() {
             files::write_text,
             attention::set_badge,
             attention::focus_main,
+            aviso_botoes::aviso_com_botoes,
             usage::codex_rate_limits,
         ])
         .build(tauri::generate_context!())

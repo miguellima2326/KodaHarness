@@ -4,6 +4,7 @@
  */
 import { invoke } from "@tauri-apps/api/core";
 import { isPermissionGranted, onAction, requestPermission, sendNotification } from "@tauri-apps/plugin-notification";
+import { listen } from "@tauri-apps/api/event";
 import { agrupar, esperaVoce, type Aviso } from "./notify-logic";
 
 let fila: Aviso[] = [];
@@ -26,7 +27,22 @@ function mostrar(a: Aviso) {
   const id = seq++;
   destino.set(id, a.localId);
   if (destino.size > 200) destino.delete(destino.keys().next().value!);
-  sendNotification({ id, title: a.titulo, body: a.corpo, extra: { localId: a.localId } });
+  const comum = () => sendNotification({ id, title: a.titulo, body: a.corpo, extra: { localId: a.localId } });
+  if (!a.pedido) return comum();
+  // Pedido de permissão: aviso com botões; sem suporte, o aviso comum (specs/010, FR-006).
+  invoke<boolean>("aviso_com_botoes", { titulo: a.titulo, corpo: a.corpo, botoes: a.pedido.botoes, chave: a.pedido.chave })
+    .then((ok) => { if (!ok) comum(); })
+    .catch(() => comum());
+}
+
+/** Botões dos avisos de pedido (specs/010): devolve a chave do pedido e o botão. */
+export function ouvirAcoes(f: (chave: string, acao: string) => void): () => void {
+  let un: (() => void) | null = null;
+  let cancelado = false;
+  listen<{ chave: string; acao: string }>("aviso-acao", (e) => f(e.payload.chave, e.payload.acao))
+    .then((u) => { if (cancelado) u(); else un = u; })
+    .catch(() => {});
+  return () => { cancelado = true; un?.(); };
 }
 
 async function esvaziar() {
