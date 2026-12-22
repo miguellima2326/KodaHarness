@@ -104,3 +104,37 @@ export async function createWorktree(cwd: string, name: string): Promise<{ ok: t
   if (r.code !== 0) return { ok: false, error: (r.stderr || r.stdout).trim() };
   return { ok: true, path, branch };
 }
+
+export type WorktreeInfo = { path: string; mainRoot: string; branch: string; dirty: number };
+
+/** Se a pasta é um worktree extra (não o repositório principal), devolve os dados dele. */
+export async function worktreeInfo(cwd: string): Promise<WorktreeInfo | null> {
+  const r = await git(cwd, ["rev-parse", "--path-format=absolute", "--git-dir", "--git-common-dir", "--show-toplevel"]).catch(() => null);
+  if (!r || r.code !== 0) return null;
+  const [gitDir, commonDir, top] = r.stdout.replace(/\r/g, "").trim().split("\n").map((s) => s.replace(/\\/g, "/"));
+  if (!gitDir || gitDir === commonDir) return null;
+  const mainRoot = commonDir.replace(/\/\.git\/?$/, "");
+  const [br, st] = await Promise.all([
+    git(top, ["rev-parse", "--abbrev-ref", "HEAD"]),
+    git(top, ["status", "--porcelain=v1", "-uall"]),
+  ]);
+  return {
+    path: top, mainRoot,
+    branch: br.code === 0 ? br.stdout.trim() : "",
+    dirty: st.stdout.split("\n").filter((l) => l.trim()).length,
+  };
+}
+
+/** Remove o worktree (e, se pedido, a branch dele). `force` descarta alterações não commitadas. */
+export async function removeWorktree(w: WorktreeInfo, opts: { force: boolean; deleteBranch: boolean }): Promise<{ ok: boolean; error?: string; branchKept?: string }> {
+  const args = ["worktree", "remove", ...(opts.force ? ["--force"] : []), w.path];
+  const r = await git(w.mainRoot, args);
+  if (r.code !== 0) return { ok: false, error: (r.stderr || r.stdout).trim() };
+  if (opts.deleteBranch && w.branch && w.branch !== "HEAD") {
+    // Sempre -d: só apaga se a branch já entrou em outra; senão mantém e avisa.
+    // (o `force` acima é só para os arquivos da pasta, nunca para commits da branch)
+    const b = await git(w.mainRoot, ["branch", "-d", w.branch]);
+    if (b.code !== 0) return { ok: true, branchKept: w.branch };
+  }
+  return { ok: true };
+}
