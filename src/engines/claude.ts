@@ -102,7 +102,7 @@ export const claude: Adapter = {
 
   answer(_s, item, choice, ctx) {
     const decision: any = choice === "deny"
-      ? { behavior: "deny", message: "O usuário negou esta ação." }
+      ? { behavior: "deny", message: item.toolName === "AskUserQuestion" ? "O usuário preferiu não responder a estas perguntas." : "O usuário negou esta ação." }
       : { behavior: "allow", updatedInput: item.input };
     if (choice === "always" && item.raw) decision.updatedPermissions = item.raw;
     ctx.write({
@@ -161,7 +161,7 @@ export const claude: Adapter = {
       case "control_request": {
         const r = msg.request;
         if (r?.subtype !== "can_use_tool") return s;
-        fx.notify = { kind: "permission", tool: r.tool_name, input: r.input };
+        fx.notify = { kind: "permission", tool: r.tool_name, input: r.input, requestId: msg.request_id };
         return {
           ...s, status: "waiting",
           items: [...s.items, {

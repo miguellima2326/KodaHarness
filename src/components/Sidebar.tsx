@@ -1,5 +1,7 @@
 import { useMemo, useState } from "react";
-import { ChevronDown, FolderOpen, Plus, RefreshCw, Search, GitBranch, Settings, Puzzle, Server, Bot, Pin, EyeOff, History, Columns3 } from "lucide-react";
+import { FilaPedidos } from "./FilaPedidos";
+import type { PedidoPendente } from "../aprovar-logic";
+import { ChevronDown, FolderOpen, Plus, RefreshCw, Search, GitBranch, Settings, Puzzle, Server, Bot, Pin, EyeOff, History, Columns3, ListChecks } from "lucide-react";
 import type { EngineId, Session } from "../types";
 import type { Uso } from "../usage-logic";
 import { UsagePanel } from "./UsagePanel";
@@ -9,7 +11,7 @@ import { alternar, grupoAberto, organizar } from "../sidebar-logic";
 import { rotuloDaPasta } from "../remote";
 import { ehRemota, separar } from "../remote-logic";
 import { EngineBadge } from "./EngineBadge";
-import { estadoDe, type Comparacao } from "../comparar-logic";
+import { estadoDe, tituloDaComparacao, type Comparacao } from "../comparar-logic";
 
 function timeAgo(ms: number) {
   const s = (Date.now() - ms) / 1000;
@@ -33,7 +35,7 @@ function StatusDot({ s }: { s: Session }) {
 }
 
 export function Sidebar({
-  sessions: todas, selected, home, usos, view, onSelect, onNew, onRefresh, onView, comparacoes, cmpSel, onNewCmp, onCmp,
+  sessions: todas, selected, home, usos, view, onSelect, onNew, onRefresh, onView, comparacoes, cmpSel, onNewCmp, onCmp, pedidos, onResponder,
 }: {
   sessions: Session[];
   selected?: string;
@@ -43,11 +45,13 @@ export function Sidebar({
   onSelect: (id: string) => void;
   onNew: () => void;
   onRefresh: () => void;
-  onView: (v: "settings" | "extensions" | "setup" | "uso") => void;
+  onView: (v: "settings" | "extensions" | "setup" | "uso" | "specs") => void;
   comparacoes: Comparacao[];
   cmpSel: string | null;
   onNewCmp: () => void;
   onCmp: (id: string) => void;
+  pedidos: PedidoPendente[];
+  onResponder: (p: PedidoPendente, escolha: "allow" | "always" | "deny") => void;
 }) {
   const settings = useSettings();
   // Sessões de comparações ficam dentro da comparação, não na lista de projetos (specs/007).
@@ -114,9 +118,11 @@ export function Sidebar({
       <div className="side-top" data-tauri-drag-region>
         <span className="brand"><img src="/koda.svg" width={20} height={20} alt="" /> Koda</span>
         <button className="icon-btn" title="Recarregar histórico" onClick={onRefresh}><RefreshCw size={15} /></button>
+        <button className={`icon-btn ${view === "specs" ? "on" : ""}`} title="Specs: features do projeto pelo método SDD" onClick={() => onView("specs")}><ListChecks size={15} /></button>
         <button className="icon-btn" title="Nova comparação: a mesma tarefa para vários agentes (Ctrl+Shift+N)" onClick={onNewCmp}><Columns3 size={15} /></button>
         <button className="icon-btn accent" title="Nova sessão (Ctrl+N)" onClick={onNew}><Plus size={16} /></button>
       </div>
+      <FilaPedidos pedidos={pedidos} onResponder={onResponder} onAbrir={onSelect} />
       <div className="search">
         <Search size={14} />
         <input placeholder="Buscar sessões…" value={q} onChange={(e) => setQ(e.target.value)} />
@@ -139,7 +145,7 @@ export function Sidebar({
               return (
                 <button key={c.id} className={`row ${cmpSel === c.id ? "sel" : ""}`} onClick={() => onCmp(c.id)} title={c.tarefa}>
                   <Columns3 size={14} className="cmp-row-ico" />
-                  <span className="row-title">{c.tarefa}</span>
+                  <span className="row-title">{tituloDaComparacao(c)}</span>
                   <span className={r.cls === "wait" ? "row-wait" : `row-time ${r.cls}`}>{r.txt}</span>
                 </button>
               );

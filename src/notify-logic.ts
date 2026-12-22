@@ -6,7 +6,7 @@
 export type TipoAviso = "done" | "error" | "permission" | "question" | "connection";
 
 /** O que o adaptador relata. */
-export type EventoBruto = { kind: TipoAviso; text?: string; tool?: string; input?: any };
+export type EventoBruto = { kind: TipoAviso; text?: string; tool?: string; input?: any; requestId?: string };
 
 export type PrefsAviso = {
   done: boolean; permission: boolean; question: boolean; error: boolean; connection: boolean;
@@ -62,6 +62,10 @@ export function descreverPermissao(tool: string | undefined, input: any): string
     case "WebSearch": return i.query ? `quer pesquisar "${curto(String(i.query), 60)}"` : "quer pesquisar na web";
     case "ExitPlanMode": return "quer que você aprove o plano";
     case "Task": case "Agent": return "quer iniciar um subagente";
+    case "AskUserQuestion": {
+      const q = Array.isArray(i.questions) ? i.questions : [];
+      return q.length > 1 ? `tem ${q.length} perguntas para você` : q[0]?.question ? `pergunta: ${curto(String(q[0].question), 80)}` : "tem uma pergunta";
+    }
   }
   const mcp = /^mcp__(.+?)__(.+)$/.exec(t);
   if (mcp) return `quer usar ${mcp[2]} (${mcp[1]})`;
@@ -69,7 +73,8 @@ export function descreverPermissao(tool: string | undefined, input: any): string
   return "pede permissão";
 }
 
-export type Aviso = { tipo: TipoAviso; localId: string; titulo: string; corpo: string };
+/** `pedido`: aviso de permissão com botões (specs/010); chave identifica o pedido. */
+export type Aviso = { tipo: TipoAviso; localId: string; titulo: string; corpo: string; pedido?: { chave: string; botoes: [string, string][] } };
 
 const CABECALHO: Record<TipoAviso, string> = {
   done: "terminou", error: "deu erro", permission: "esperando você", question: "tem uma pergunta", connection: "conexão caiu",
@@ -106,6 +111,12 @@ export const esperaVoce = (t: TipoAviso) => t === "permission" || t === "questio
 
 /** Rajada: até 2 avisos saem separados; 3 ou mais viram um só, que abre a mais urgente (FR-009). */
 export function agrupar(avisos: Aviso[]): Aviso[] {
+  // Pedidos com botões nunca se juntam: cada um responde o seu (specs/010, FR-005).
+  const pedidos = avisos.filter((a) => a.pedido);
+  return [...pedidos, ...agruparComuns(avisos.filter((a) => !a.pedido))];
+}
+
+function agruparComuns(avisos: Aviso[]): Aviso[] {
   // O mesmo tipo na mesma sessão: fica só o último.
   const vistos = new Map<string, Aviso>();
   for (const a of avisos) vistos.set(`${a.localId}:${a.tipo}`, a);

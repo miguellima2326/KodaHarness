@@ -1,6 +1,6 @@
 [package]
 name = "koda"
-version = "0.1.0"
+version = "0.2.0"
 description = "Koda: sessões de agentes de código (Claude, Codex, Antigravity, OpenCode)"
 authors = ["you"]
 edition = "2024"
@@ -42,3 +42,6 @@ strip = true
 
 [target.'cfg(target_os = "linux")'.dependencies]
 zbus = "5"
+
+[target.'cfg(windows)'.dependencies]
+tauri-winrt-notification = "0.8"

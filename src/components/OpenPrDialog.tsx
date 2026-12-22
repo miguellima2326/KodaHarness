@@ -2,15 +2,18 @@ import { useEffect, useState } from "react";
 import { X, GitPullRequest, GitBranch, AlertTriangle, ExternalLink, Check } from "lucide-react";
 import { Select } from "./Select";
 import { abrirNoNavegador, abrirPr, branchAtual, branchesExistentes, branchesRemotas, chavePreferencia, type ResultadoPr } from "../github";
+import { comCloses, tituloDoPr, type IssueVinculada } from "../issue-logic";
 import { destinoSugerido, nomeDeBranch, precisaBranchNova, textoSugerido } from "../github-logic";
 
 /** Formulário do "Abrir PR": título, descrição e destino, já sugeridos (FR-002). */
-export function OpenPrDialog({ cwd, repo, branchPadrao, tituloSessao, arquivos, onClose, onDone }: {
+export function OpenPrDialog({ cwd, repo, branchPadrao, tituloSessao, arquivos, issue, onClose, onDone }: {
   cwd: string;
   repo: string;
   branchPadrao: string;
   tituloSessao: string;
   arquivos: string[];
+  /** Issue da sessão: título vem dela e a descrição ganha "Closes #N" (specs/009). */
+  issue?: IssueVinculada;
   onClose: () => void;
   onDone: (url: string) => void;
 }) {
@@ -25,7 +28,8 @@ export function OpenPrDialog({ cwd, repo, branchPadrao, tituloSessao, arquivos, 
 
   useEffect(() => {
     (async () => {
-      const t = textoSugerido(tituloSessao, arquivos);
+      const t = textoSugerido(issue ? tituloDoPr(issue) : tituloSessao, arquivos);
+      if (issue) t.descricao = comCloses(t.descricao, issue.numero);
       setTitulo(t.titulo);
       setDescricao(t.descricao);
       const [rem, at, exist] = await Promise.all([branchesRemotas(cwd), branchAtual(cwd), branchesExistentes(cwd)]);

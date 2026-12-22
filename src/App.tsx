@@ -1,10 +1,15 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { Power, FolderOpen, GitBranch, Plus, SquareTerminal, GitCompareArrows, X, Server, Play, Square, Wrench, ExternalLink, Loader2, Check, AlertCircle, Columns3 } from "lucide-react";
-import { TerminalPane, closeTerminal } from "./components/Terminal";
+import { TerminalPane, closeTerminal, rodarNoTerminal } from "./components/Terminal";
+import { SpecsView } from "./components/SpecsView";
+import { lerSkill } from "./sdd";
+import { COMANDO_INSTALAR, mensagemDoPasso, type Passo } from "./sdd-logic";
 import { PrepDialog } from "./components/PrepDialog";
 import { GastoChip } from "./components/GastoChip";
+import { issuesGuardadas, tituloDaSessao } from "./issue-logic";
+import { avisarNaIssue } from "./github";
 import { UsoView } from "./components/UsoView";
 import { NewCompare, type NovaComparacao } from "./components/NewCompare";
 import { CompareView } from "./components/CompareView";
@@ -36,10 +41,11 @@ import { programaRemoto, separar, tipoDoErro } from "./remote-logic";
 import { AgentsSetup } from "./components/AgentsSetup";
 import { verificarAgentes } from "./agents";
 import { classificar, deveAvisar, montarAviso, pendencias, prefsDe, type EventoBruto } from "./notify-logic";
-import { avisar, mostrarNumero, ouvirCliques } from "./notify";
+import { avisar, mostrarNumero, ouvirAcoes, ouvirCliques } from "./notify";
+import { botoesDoAviso, chaveDoPedido, lerChave, pendentes, riscoDoPedido } from "./aprovar-logic";
 import "./App.css";
 
-type View = "chat" | "settings" | "extensions" | "setup" | "compare" | "uso";
+type View = "chat" | "settings" | "extensions" | "setup" | "compare" | "uso" | "specs";
 
 /** Estado do rosto do Koda para uma sessão. */
 function kodaEstado(s: Session): KodaEstado {
@@ -52,8 +58,10 @@ function kodaEstado(s: Session): KodaEstado {
 
 function fromMeta(m: SessionMeta): Session {
   const cfg = getSettings().engines.claude;
+  const issue = issuesGuardadas(localStorage.getItem("koda.issues"))[m.id];
   return {
-    localId: m.id, engine: "claude", remoteId: m.id, path: m.path, cwd: m.cwd, title: m.title, branch: m.branch,
+    localId: m.id, engine: "claude", remoteId: m.id, path: m.path, cwd: m.cwd, branch: m.branch, issue,
+    title: issue ? tituloDaSessao(issue.numero, issue.titulo) : m.title,
     gasto: gastoGuardado({ localId: m.id, remoteId: m.id }),
     updatedMs: m.updatedMs, items: [], streaming: "", thinkBuf: "", status: "idle", live: false, loaded: false,
     model: cfg.defaultModel, permissionMode: cfg.defaultMode, unread: false,
@@ -122,7 +130,14 @@ export default function App() {
   const patch = useCallback((id: string, fn: (s: Session) => Session) => {
     const s = store.current.get(id);
     if (!s) return;
-    store.current.set(id, fn(s));
+    const n = fn(s);
+    store.current.set(id, n);
+    // Lembra a issue pelo id do agente, para sessões que voltam do histórico dele (specs/009).
+    if (n.issue && n.remoteId && !s.remoteId) {
+      const m = issuesGuardadas(localStorage.getItem("koda.issues"));
+      m[n.remoteId] = n.issue;
+      localStorage.setItem("koda.issues", JSON.stringify(m));
+    }
     commit();
   }, [commit]);
 
@@ -182,7 +197,16 @@ export default function App() {
     if (!deveAvisar(e.kind, prefs, duracao, olhando)) return;
     const maq = rotuloDaPasta(s.cwd) || undefined;
     const proj = projectName(s.cwd, homeRef.current) + (maq ? ` (${maq})` : "");
-    avisar(montarAviso(id, adapterOf(s.engine).label, proj, e, maq), () => prefsDe(getSettings().notifications, getSettings().notify).sound);
+    const aviso = montarAviso(id, adapterOf(s.engine).label, proj, e, maq);
+    // Pedido de permissão: botões no aviso; arriscado não tem Permitir (specs/010).
+    if (e.kind === "permission" && e.requestId) {
+      let pasta = s.cwd;
+      try { pasta = remoteDe(s.cwd).path; } catch { /* pasta inválida: usa como está */ }
+      const risco = riscoDoPedido(e.tool, e.input, pasta);
+      if (risco) aviso.corpo = `${aviso.corpo}\nPedido arriscado (${risco}): abra o Koda para permitir.`;
+      aviso.pedido = { chave: chaveDoPedido(id, e.requestId), botoes: botoesDoAviso(risco) };
+    }
+    avisar(aviso, () => prefsDe(getSettings().notifications, getSettings().notify).sound);
   }, []);
 
   const refresh = useCallback(async () => {
@@ -340,13 +364,14 @@ export default function App() {
     }
   }, [patch, start, ctxFor, save]);
 
-  const send = useCallback((id: string, text: string) => {
+  const send = useCallback((id: string, text: string, resumo?: string) => {
     const s = store.current.get(id)!;
     const esperando = s.prep && !s.prep.seguir && (s.prep.estado === "copiando" || s.prep.estado === "rodando");
     patch(id, (x) => ({
       ...x, updatedMs: Date.now(),
-      title: x.title === "Nova sessão" ? text.slice(0, 60) : x.title,
-      items: [...x.items, { kind: "user", text }],
+      title: x.title === "Nova sessão" ? (resumo ?? text).slice(0, 60) : x.title,
+      items: [...x.items, { kind: "user", text, resumo }],
+      rascunho: undefined,
       prep: esperando && x.prep ? { ...x.prep, fila: [...(x.prep.fila ?? []), text] } : x.prep,
     }));
     // Durante a preparação a mensagem espera (specs/006, FR-004).
@@ -389,7 +414,9 @@ export default function App() {
       updateSettings((x) => ({ ...x, sidebar: { ...(x.sidebar ?? {}), escondidos: (x.sidebar?.escondidos ?? []).filter((c) => c !== o.cwd) } }));
     const id = crypto.randomUUID();
     store.current.set(id, {
-      localId: id, engine: o.engine, cwd: o.cwd, branch: o.branch, title: "Nova sessão", updatedMs: Date.now(), items: [],
+      localId: id, engine: o.engine, cwd: o.cwd, branch: o.branch, updatedMs: Date.now(), items: [],
+      title: o.issue ? tituloDaSessao(o.issue.vinculada.numero, o.issue.vinculada.titulo) : "Nova sessão",
+      issue: o.issue?.vinculada, rascunho: o.issue?.mensagem,
       streaming: "", thinkBuf: "", status: "idle", live: false, loaded: true,
       model: o.model, permissionMode: o.permissionMode, unread: false,
     });
@@ -400,6 +427,11 @@ export default function App() {
       setView("chat");
     }
     if (o.prep) preparar(id, o.prep.raiz, o.prep.prep);
+    // Avisar na issue (specs/009, FR-005): comentário + responsável, com a conta do gh.
+    if (o.issue?.avisar) {
+      const n = o.issue.vinculada.numero;
+      avisarNaIssue(o.cwd, n, o.branch).then((e) => setCmpAviso(e ? { tone: "error", text: `Não consegui avisar na issue #${n}: ${e}` } : { tone: "info", text: `Issue #${n}: comentei e atribuí a você.` }));
+    }
     return id;
   }, [commit, preparar]);
 
@@ -417,12 +449,46 @@ export default function App() {
     const id = create({
       engine: p.engine, cwd: wt.path, model: p.model || cfg.defaultModel, permissionMode: cfg.defaultMode, branch: wt.branch,
       prep: temPrep ? { raiz: c.raiz, prep: prep!.prep } : undefined,
+      issue: c.issue ? { vinculada: c.issue, mensagem: "", avisar: false } : undefined,
     }, false);
     send(id, c.tarefa);
   }, [create, send]);
 
+  /** Passo do Spec Kit (specs/011): na sessão da feature ou numa nova, com qualquer agente. */
+  const passoSdd = useCallback(async (raiz: string, passo: Passo, args: string, engine: EngineId, localId?: string): Promise<string> => {
+    let id = localId && store.current.has(localId) ? localId : undefined;
+    if (!id) {
+      const cfg = getSettings().engines[engine];
+      id = create({ engine, cwd: raiz, model: cfg.defaultModel, permissionMode: cfg.defaultMode }, false);
+    }
+    const s = store.current.get(id)!;
+    const skill = s.engine === "claude" ? null : await lerSkill(raiz, passo);
+    const m = mensagemDoPasso(passo, s.engine, args, skill);
+    send(id, m.texto, m.resumo);
+    return id;
+  }, [create, send]);
+
+  /** Instala o Spec Kit no terminal de uma sessão do projeto, à vista (specs/011, História 4). */
+  const instalarSdd = useCallback((raiz: string): boolean => {
+    const s = [...store.current.values()].filter((x) => x.cwd === raiz || x.cwd.startsWith(raiz + "/")).sort((a, b) => b.updatedMs - a.updatedMs)[0];
+    if (!s) return false;
+    const tab = `${s.localId}-sdd`;
+    const tabs = termTabs.get(s.localId) ?? [`${s.localId}-1`];
+    if (!tabs.includes(tab)) termTabs.set(s.localId, [tab, ...tabs.filter((t) => t !== tab)]);
+    abrirAba.set(s.localId, tab);
+    rodarNoTerminal(tab, raiz, COMANDO_INSTALAR);
+    setSelected(s.localId);
+    setView("chat");
+    window.dispatchEvent(new CustomEvent("koda-term", { detail: { localId: s.localId, tab } }));
+    return true;
+  }, []);
+
   const comparar = useCallback((n: NovaComparacao) => {
-    const c: Comparacao = { id: crypto.randomUUID().replace(/-/g, ""), tarefa: n.tarefa, raiz: n.raiz, origem: n.origem, base: n.base, participantes: n.participantes, criadaMs: Date.now() };
+    const c: Comparacao = { id: crypto.randomUUID().replace(/-/g, ""), tarefa: n.tarefa, raiz: n.raiz, origem: n.origem, base: n.base, participantes: n.participantes, criadaMs: Date.now(), issue: n.issue };
+    if (n.issue && n.avisar) {
+      const num = n.issue.numero;
+      avisarNaIssue(n.raiz, num).then((e) => setCmpAviso(e ? { tone: "error", text: `Não consegui avisar na issue #${num}: ${e}` } : { tone: "info", text: `Issue #${num}: comentei e atribuí a você.` }));
+    }
     guardarComparacoes([c, ...listarComparacoes()]);
     setShowNewCmp(false);
     setCmpSel(c.id);
@@ -430,17 +496,18 @@ export default function App() {
     for (const p of c.participantes) if (!p.espera) lancar(c, p);
   }, [lancar]);
 
-  const answer = useCallback((id: string, requestId: string, choice: "allow" | "always" | "deny") => {
+  const answer = useCallback((id: string, requestId: string, choice: "allow" | "always" | "deny", via?: "aviso" | "fila", respostas?: Record<string, string>) => {
     const s = store.current.get(id);
     const item = s?.items.find((i) => i.kind === "permission" && i.requestId === requestId);
     if (!s || !item || item.kind !== "permission" || item.resolved) return;
     patch(id, (x) => ({
       ...x,
       status: x.items.some((i) => i.kind === "permission" && !i.resolved && i.requestId !== requestId) ? "waiting" : "running",
-      items: x.items.map((i) => (i.kind === "permission" && i.requestId === requestId ? { ...i, resolved: choice } : i)),
+      items: x.items.map((i) => (i.kind === "permission" && i.requestId === requestId ? { ...i, resolved: choice, via, respostas } : i)),
     }));
     try {
-      adapterOf(s.engine).answer(s, item, choice, ctxFor(id));
+      // Pergunta com opções: a resposta vai junto no input (specs/012, FR-002).
+      adapterOf(s.engine).answer(s, respostas ? { ...item, input: { ...item.input, answers: respostas } } : item, choice, ctxFor(id));
     } catch (e) {
       patch(id, (x) => ({ ...x, items: [...x.items, { kind: "notice", tone: "error", text: String(e) }] }));
     }
@@ -474,6 +541,28 @@ export default function App() {
     if (store.current.has(id)) select(id);
   }), [select]);
 
+  // Fila de pedidos esperando em todas as sessões (specs/010, História 3).
+  const pedidos = useMemo(() => pendentes(sessions, (c) => { try { return remoteDe(c).path; } catch { return c; } }), [sessions]);
+
+  // Botões do aviso de pedido (specs/010): responde sem abrir o Koda; pedido já respondido,
+  // arriscado ou "Abrir" só traz a sessão para frente (FR-003/FR-004).
+  useEffect(() => ouvirAcoes((chave, acao) => {
+    const k = lerChave(chave);
+    const s = k && store.current.get(k.localId);
+    if (!k || !s) return;
+    const item = s.items.find((i) => i.kind === "permission" && i.requestId === k.requestId);
+    const aberto = item?.kind === "permission" && !item.resolved;
+    let pasta = s.cwd;
+    try { pasta = remoteDe(s.cwd).path; } catch { /* usa como está */ }
+    const risco = item?.kind === "permission" ? riscoDoPedido(item.toolName, item.input, pasta) : null;
+    if (aberto && (acao === "deny" || (acao === "allow" && !risco))) {
+      answer(k.localId, k.requestId, acao, "aviso");
+      return;
+    }
+    invoke("focus_main").catch(() => {});
+    select(k.localId);
+  }), [answer, select]);
+
   // Voltar para a janela: a sessão aberta deixa de contar como "não lida".
   useEffect(() => {
     const f = () => {
@@ -494,6 +583,7 @@ export default function App() {
         onView={(v) => setView(view === v ? "chat" : v)}
         comparacoes={comparacoes} cmpSel={view === "compare" ? cmpSel : null}
         onNewCmp={() => setShowNewCmp(true)} onCmp={(id) => { setCmpSel(id); setView("compare"); }}
+        pedidos={pedidos} onResponder={(p, c) => answer(p.localId, p.requestId, c, "fila")}
       />
       <main className="main">
         {view === "compare" && comparacoes.some((c) => c.id === cmpSel) ? (
@@ -504,6 +594,9 @@ export default function App() {
             onAviso={(text, tone) => setCmpAviso({ text, tone })}
             onFechar={() => { mudarComparacao(cmpSel!, () => null); setView("chat"); }}
           />
+        ) : view === "specs" ? (
+          <SpecsView sessoes={sessions} home={home} cwdInicial={selected ? store.current.get(selected)?.cwd : undefined}
+            onPasso={passoSdd} onAbrir={select} onInstalar={instalarSdd} onClose={() => setView("chat")} />
         ) : view === "uso" ? (
           <UsoView sessoes={sessions} home={home} onAbrir={select} onClose={() => setView("chat")} />
         ) : view === "setup" ? (
@@ -516,7 +609,7 @@ export default function App() {
           <Chat
             key={current.localId} s={current} home={home} showThinking={settings.showThinking}
             onSend={(t) => send(current.localId, t)}
-            onAnswer={(r, c) => answer(current.localId, r, c)}
+            onAnswer={(r, c, resp) => answer(current.localId, r, c, undefined, resp)}
             onInterrupt={() => interrupt(current.localId)}
             onStop={() => invoke("stop_process", { localId: current.localId })}
             onOption={(k, v) => setOption(current.localId, k, v)}
@@ -541,7 +634,7 @@ export default function App() {
           </div>
         )}
       </main>
-      {showNew && <NewSession home={home} onCreate={(o) => { create(o); }} onClose={() => setShowNew(false)} />}
+      {showNew && <NewSession home={home} sessoes={sessions} onCreate={(o) => { create(o); }} onAbrirSessao={(id) => { setShowNew(false); select(id); }} onClose={() => setShowNew(false)} />}
       {showNewCmp && (
         <NewCompare home={home} cwdInicial={selected ? store.current.get(selected)?.cwd : undefined}
           onCreate={comparar} onClose={() => setShowNewCmp(false)} onAgentes={() => { setShowNewCmp(false); setView("setup"); }} />
@@ -605,7 +698,7 @@ function Chat({
   home: string;
   showThinking: boolean;
   onSend: (t: string) => void;
-  onAnswer: (requestId: string, c: "allow" | "always" | "deny") => void;
+  onAnswer: (requestId: string, c: "allow" | "always" | "deny", respostas?: Record<string, string>) => void;
   onInterrupt: () => void;
   onStop: () => void;
   onNotice: (text: string, tone: "info" | "error") => void;
@@ -762,7 +855,7 @@ function Chat({
             <div className="hint">Sessão nova com <b>{adapterOf(s.engine).label}</b> em <b>{projectName(s.cwd, home)}</b>. Mande a primeira mensagem.</div>
           )}
           {items.map((it, i) => (
-            <MessageItem key={i} item={it} cwd={separar(s.cwd).path} onPermission={(c) => it.kind === "permission" && onAnswer(it.requestId, c)} />
+            <MessageItem key={i} item={it} cwd={separar(s.cwd).path} onPermission={(c, r) => it.kind === "permission" && onAnswer(it.requestId, c, r)} />
           ))}
           {showThinking && s.thinkBuf && <div className="thinking live"><div className="thinking-body">{s.thinkBuf}</div></div>}
           {s.streaming && <div className="msg assistant streaming"><Markdown text={s.streaming} /></div>}
@@ -807,7 +900,7 @@ function Chat({
       </div>
       {showChanges === "1" && (
         <ChangesPanel
-          cwd={s.cwd} title={s.title} refreshKey={`${s.status}-${s.items.length}`} busy={s.status === "running"}
+          cwd={s.cwd} title={s.title} issue={s.issue} refreshKey={`${s.status}-${s.items.length}`} busy={s.status === "running"}
           onSendReview={onSend} onClose={() => setShowChanges("0")}
           onWorktreeRemoved={(msg) => {
             if (s.live) onStop();

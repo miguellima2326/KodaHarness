@@ -12,10 +12,11 @@ import { OpenPrDialog } from "./OpenPrDialog";
 import { parseUnified } from "../git";
 import { ghEstado } from "../github";
 import { descreverPermissao } from "../notify-logic";
+import { ehPerguntaComOpcoes } from "../pergunta-logic";
 import { rodarComando } from "../worktree";
 import { descartarWorktree, diffEntre, mudarComparacao, resumoDoParticipante, trazerAlteracoes } from "../comparar";
 import {
-  ROTULO_ESTADO, duracao, estadoDe, separarDiff, textoReferencia, todosPararam, ultimaResposta,
+  ROTULO_ESTADO, duracao, estadoDe, separarDiff, textoReferencia, tituloDaComparacao, todosPararam, ultimaResposta,
   type Comparacao, type Estado, type Numstat, type Participante,
 } from "../comparar-logic";
 import { pastaParaExibir } from "../remote";
@@ -112,7 +113,7 @@ export function CompareView({ c, sessoes, home, onAbrir, onAnswer, onSend, onCha
       <header className="chat-head cmp-head" data-tauri-drag-region>
         <Columns3 size={20} className="cmp-ico" />
         <div className="chat-title">
-          <h1 title={c.tarefa}>{c.tarefa}</h1>
+          <h1 title={c.tarefa}>{tituloDaComparacao(c)}</h1>
           <div className="chat-sub">
             Comparação · {pastaParaExibir(c.raiz, home)} · a partir de <code>{c.origem}</code> <code>{c.base.slice(0, 7)}</code>
             {todosPararam(estados) && <span className="cmp-fim"><Check size={12} /> todos terminaram</span>}
@@ -169,8 +170,12 @@ export function CompareView({ c, sessoes, home, onAbrir, onAnswer, onSend, onCha
                     <div key={it.requestId} className="cmp-perm">
                       <span className="cmp-perm-txt"><ShieldQuestion size={13} /> {descreverPermissao(it.toolName, it.input)}</span>
                       <span className="cmp-perm-acts">
-                        <button className="btn sm primary" onClick={() => onAnswer(s.localId, it.requestId, "allow")}>Permitir</button>
-                        <button className="btn sm" onClick={() => onAnswer(s.localId, it.requestId, "deny")}>Negar</button>
+                        {ehPerguntaComOpcoes(it.toolName) ? (
+                          <button className="btn sm primary" onClick={() => onAbrir(s.localId)}>Responder</button>
+                        ) : <>
+                          <button className="btn sm primary" onClick={() => onAnswer(s.localId, it.requestId, "allow")}>Permitir</button>
+                          <button className="btn sm" onClick={() => onAnswer(s.localId, it.requestId, "deny")}>Negar</button>
+                        </>}
                       </span>
                     </div>
                   ))}
@@ -319,7 +324,7 @@ function WinnerDialog({ c, p, titulo, sessao, resumo, onDiff, onAbrir, onAviso, 
   };
 
   if (pr) return (
-    <OpenPrDialog cwd={p.cwd!} repo={pr.repo} branchPadrao={pr.branchPadrao} tituloSessao={c.tarefa} arquivos={resumo.arquivos.map((f) => f.path)}
+    <OpenPrDialog cwd={p.cwd!} repo={pr.repo} branchPadrao={pr.branchPadrao} tituloSessao={c.tarefa} arquivos={resumo.arquivos.map((f) => f.path)} issue={c.issue}
       onClose={onClose} onDone={() => { marcar(); descartarOutros(); }} />
   );
 

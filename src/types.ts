@@ -11,7 +11,7 @@ export interface Option {
 export type EngineId = "claude" | "codex" | "agy" | "opencode";
 
 export type Item =
-  | { kind: "user"; text: string; mid?: string }
+  | { kind: "user"; text: string; mid?: string; /** Rótulo curto quando o texto é longo (passo do Spec Kit, specs/011). */ resumo?: string }
   | { kind: "text"; text: string }
   | { kind: "thinking"; text: string }
   | { kind: "compact"; text: string }
@@ -25,6 +25,10 @@ export type Item =
       canAlways: boolean;
       raw?: any; // dados do protocolo para responder (sugestões / opções)
       resolved?: "allow" | "always" | "deny";
+      /** Respondido fora da conversa (specs/010). */
+      via?: "aviso" | "fila";
+      /** Respostas dadas a uma pergunta com opções (specs/012). */
+      respostas?: Record<string, string>;
     };
 
 export type Status = "idle" | "running" | "waiting";
@@ -53,6 +57,10 @@ export interface Session {
   gasto?: import("./gasto-logic").Gasto;
   /** Claude por assinatura (custo é o equivalente na API). */
   assinatura?: boolean;
+  /** Issue do GitHub que originou a sessão (specs/009). */
+  issue?: import("./issue-logic").IssueVinculada;
+  /** Texto inicial da caixa de mensagem (ex.: a issue), até a primeira mensagem. */
+  rascunho?: string;
   /** Preparação do worktree desta sessão (specs/006). */
   prep?: { estado: "copiando" | "rodando" | "ok" | "falhou"; comando?: string; copiados?: string[]; erro?: string; fila?: string[]; seguir?: boolean };
   dynModels?: Option[]; // opções que o motor informou ao iniciar (ACP)

@@ -1798,7 +1798,7 @@ dependencies = [
 
 [[package]]
 name = "koda"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "base64 0.23.1",
  "dirs",
@@ -1811,6 +1811,7 @@ dependencies = [
  "tauri-plugin-dialog",
  "tauri-plugin-notification",
  "tauri-plugin-opener",
+ "tauri-winrt-notification",
  "uuid",
  "which",
  "zbus 5.19.0",
