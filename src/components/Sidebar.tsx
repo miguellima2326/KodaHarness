@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { ChevronDown, FolderOpen, Plus, RefreshCw, Search, GitBranch, Settings, Puzzle, Server, Bot, Pin, EyeOff, History } from "lucide-react";
+import { ChevronDown, FolderOpen, Plus, RefreshCw, Search, GitBranch, Settings, Puzzle, Server, Bot, Pin, EyeOff, History, Columns3 } from "lucide-react";
 import type { EngineId, Session } from "../types";
 import type { Uso } from "../usage-logic";
 import { UsagePanel } from "./UsagePanel";
@@ -9,6 +9,7 @@ import { alternar, grupoAberto, organizar } from "../sidebar-logic";
 import { rotuloDaPasta } from "../remote";
 import { ehRemota, separar } from "../remote-logic";
 import { EngineBadge } from "./EngineBadge";
+import { estadoDe, type Comparacao } from "../comparar-logic";
 
 function timeAgo(ms: number) {
   const s = (Date.now() - ms) / 1000;
@@ -32,7 +33,7 @@ function StatusDot({ s }: { s: Session }) {
 }
 
 export function Sidebar({
-  sessions, selected, home, usos, view, onSelect, onNew, onRefresh, onView,
+  sessions: todas, selected, home, usos, view, onSelect, onNew, onRefresh, onView, comparacoes, cmpSel, onNewCmp, onCmp,
 }: {
   sessions: Session[];
   selected?: string;
@@ -43,8 +44,23 @@ export function Sidebar({
   onNew: () => void;
   onRefresh: () => void;
   onView: (v: "settings" | "extensions" | "setup") => void;
+  comparacoes: Comparacao[];
+  cmpSel: string | null;
+  onNewCmp: () => void;
+  onCmp: (id: string) => void;
 }) {
   const settings = useSettings();
+  // Sessões de comparações ficam dentro da comparação, não na lista de projetos (specs/007).
+  const pastasCmp = useMemo(() => new Set(comparacoes.flatMap((c) => c.participantes.map((p) => p.cwd).filter(Boolean))), [comparacoes]);
+  const sessions = useMemo(() => todas.filter((s) => !pastasCmp.has(s.cwd)), [todas, pastasCmp]);
+  const resumoCmp = (c: Comparacao) => {
+    const est = c.participantes.map((p) => estadoDe(p, p.cwd ? todas.filter((s) => s.cwd === p.cwd).sort((a, b) => b.updatedMs - a.updatedMs)[0] : undefined));
+    if (est.includes("esperando")) return { txt: "esperando", cls: "wait" };
+    const ativos = est.filter((e) => e !== "espera" && e !== "removido");
+    const prontos = ativos.filter((e) => e === "terminou" || e === "erro").length;
+    if (c.vencedor) return { txt: "decidida", cls: "" };
+    return { txt: `${prontos}/${ativos.length}`, cls: prontos === ativos.length ? "" : "run" };
+  };
   const [q, setQ] = useState("");
   const [filter, setFilter] = useState<EngineId | "all">("all");
   // Projetos abertos (o padrão é fechado; lembrado entre aberturas — specs/005).
@@ -98,6 +114,7 @@ export function Sidebar({
       <div className="side-top" data-tauri-drag-region>
         <span className="brand"><img src="/koda.svg" width={20} height={20} alt="" /> Koda</span>
         <button className="icon-btn" title="Recarregar histórico" onClick={onRefresh}><RefreshCw size={15} /></button>
+        <button className="icon-btn" title="Nova comparação: a mesma tarefa para vários agentes (Ctrl+Shift+N)" onClick={onNewCmp}><Columns3 size={15} /></button>
         <button className="icon-btn accent" title="Nova sessão (Ctrl+N)" onClick={onNew}><Plus size={16} /></button>
       </div>
       <div className="search">
@@ -114,6 +131,21 @@ export function Sidebar({
       </div>
 
       <div className="side-scroll">
+        {comparacoes.length > 0 && (
+          <div className="group">
+            <div className="group-head static">Comparações</div>
+            {comparacoes.map((c) => {
+              const r = resumoCmp(c);
+              return (
+                <button key={c.id} className={`row ${cmpSel === c.id ? "sel" : ""}`} onClick={() => onCmp(c.id)} title={c.tarefa}>
+                  <Columns3 size={14} className="cmp-row-ico" />
+                  <span className="row-title">{c.tarefa}</span>
+                  <span className={r.cls === "wait" ? "row-wait" : `row-time ${r.cls}`}>{r.txt}</span>
+                </button>
+              );
+            })}
+          </div>
+        )}
         {active.length > 0 && (
           <div className="group">
             <div className="group-head static">Ativas</div>
@@ -143,7 +175,7 @@ export function Sidebar({
             </div>
           );
         })}
-        {lista.grupos.length === 0 && active.length === 0 && (
+        {lista.grupos.length === 0 && active.length === 0 && (buscando || lista.antigas > 0 || comparacoes.length === 0) && (
           <div className="side-empty">{buscando ? "Nenhuma sessão encontrada." : lista.antigas ? `Nada nos últimos ${dias} dias.` : "Nenhuma sessão."}</div>
         )}
         {!buscando && (lista.antigas > 0 || mostrarAntigas) && (
