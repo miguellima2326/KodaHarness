@@ -110,6 +110,11 @@ function EngineCard({ id }: { id: EngineId }) {
   );
 }
 
+/** Ícone de opção com a letra do agente (C, X, A, O). */
+const engineIcon = (e: EngineId) => function EngineIcon({ size = 15 }: { size?: number }) {
+  return <EngineBadge engine={e} size={size + 3} />;
+};
+
 export function SettingsView({ home, onClose }: { home: string; onClose: () => void }) {
   const s = useSettings();
   const [tab, setTab] = useState<Tab>("geral");
@@ -138,7 +143,7 @@ export function SettingsView({ home, onClose }: { home: string; onClose: () => v
               <h2>Geral</h2>
               <Row title="Agente padrão" hint="Já vem escolhido ao criar uma sessão nova.">
                 <Select down value={s.defaultEngine}
-                  options={enabled.map((e) => ({ id: e, label: adapterOf(e).label }))}
+                  options={enabled.map((e) => ({ id: e, label: adapterOf(e).label, icon: engineIcon(e) }))}
                   onChange={(v) => updateSettings((x) => ({ ...x, defaultEngine: v as EngineId }))} />
               </Row>
               <Row title="Pasta inicial" hint="Onde o seletor de pasta abre por padrão.">
