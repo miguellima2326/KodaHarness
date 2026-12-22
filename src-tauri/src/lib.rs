@@ -1,4 +1,5 @@
 mod engine;
+mod files;
 mod history;
 mod pty;
 mod remote;
@@ -38,6 +39,7 @@ pub fn run() {
             remote::remote_probe,
             remote::remote_host_keys,
             remote::trust_host_keys,
+            files::json_remove_keys,
         ])
         .build(tauri::generate_context!())
         .expect("erro ao iniciar o app")

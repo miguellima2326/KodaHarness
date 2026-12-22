@@ -1,11 +1,16 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import {
   X, Puzzle, Store, Server, Link2, Search, RefreshCw, Download, Trash2, ArrowUpCircle, Plus,
   CheckCircle2, AlertTriangle, PauseCircle, Loader2,
+  LogIn, TerminalSquare,
 } from "lucide-react";
 import { useSettings, parseEnv } from "../settings";
 import { Select } from "./Select";
+import { adapterOf } from "../engines";
+import { AGENTES, addNoTerminal, argsAdd, comandoLoginMcp, lerEnv, linhaDeComando, validarMcp, type Agente, type NovoServidorMcp, type ServidorMcp } from "../agents-logic";
+import { TerminalPane, closeTerminal } from "./Terminal";
+import { adicionarMcp, listarMcp, pastaDoTerminal, removerMcp, type Onde } from "../agents";
 
 type Tab = "instalados" | "loja" | "fontes" | "mcp";
 interface Out { code: number | null; stdout: string; stderr: string }
@@ -13,7 +18,6 @@ interface Out { code: number | null; stdout: string; stderr: string }
 interface Installed { id: string; version?: string; scope: string; enabled: boolean; projectPath?: string }
 interface Available { pluginId: string; name: string; description?: string; marketplaceName: string; installCount?: number; category?: string }
 interface Market { name: string; source?: string; repo?: string; url?: string; path?: string }
-interface Mcp { name: string; target: string; status: string; tone: "ok" | "warn" | "bad" | "idle" }
 
 const SCOPES = [
   { id: "user", label: "Usuário", hint: "Vale para todos os projetos" },
@@ -35,23 +39,6 @@ const SCOPE_HINT: Record<string, string> = {
   user: "Vale para todos os projetos", project: "Fica no .claude do projeto", local: "Só neste projeto, só para você",
   synced: "Sincronizado da sua conta no claude.ai (gerencie por lá)", builtin: "Vem com o Claude Code",
 };
-const MCP_STATUS: Record<string, string> = {
-  "Connected": "Conectado", "Needs authentication": "Precisa de login", "Failed to connect": "Falha ao conectar",
-  "Pending": "Aguardando", "Disabled": "Desativado",
-};
-
-function parseMcp(text: string): Mcp[] {
-  const out: Mcp[] = [];
-  for (const line of text.split("\n")) {
-    const m = /^(.+?): (.+) - (.+)$/.exec(line.trim());
-    if (!m) continue;
-    const st = m[3].trim();
-    const tone = st.startsWith("✔") ? "ok" : st.startsWith("!") ? "warn" : st.startsWith("✗") ? "bad" : "idle";
-    const raw = st.replace(/^[✔✗!⏸]\s*/, "");
-    out.push({ name: m[1], target: m[2], status: MCP_STATUS[raw] ?? raw, tone });
-  }
-  return out;
-}
 
 export function ExtensionsView({ home, onClose }: { home: string; onClose: () => void }) {
   const run = useClaude(home);
@@ -59,7 +46,6 @@ export function ExtensionsView({ home, onClose }: { home: string; onClose: () =>
   const [installed, setInstalled] = useState<Installed[] | null>(null);
   const [available, setAvailable] = useState<Available[] | null>(null);
   const [markets, setMarkets] = useState<Market[] | null>(null);
-  const [mcps, setMcps] = useState<Mcp[] | null>(null);
   const [q, setQ] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
   const [toast, setToast] = useState<{ ok: boolean; text: string } | null>(null);
@@ -77,14 +63,8 @@ export function ExtensionsView({ home, onClose }: { home: string; onClose: () =>
     const r = await run(["plugin", "marketplace", "list", "--json"]);
     try { setMarkets(JSON.parse(r.stdout)); } catch { setMarkets([]); }
   }, [run]);
-  const loadMcp = useCallback(async () => {
-    setMcps(null);
-    const r = await run(["mcp", "list"]);
-    setMcps(parseMcp(r.stdout));
-  }, [run]);
 
   useEffect(() => { loadPlugins(); loadMarkets(); }, [loadPlugins, loadMarkets]);
-  useEffect(() => { if (tab === "mcp" && mcps === null) loadMcp(); }, [tab]);
   useEffect(() => {
     const k = (e: KeyboardEvent) => e.key === "Escape" && onClose();
     window.addEventListener("keydown", k);
@@ -112,7 +92,7 @@ export function ExtensionsView({ home, onClose }: { home: string; onClose: () =>
     { id: "instalados", label: "Instalados", icon: Puzzle, count: installed?.length },
     { id: "loja", label: "Marketplace", icon: Store, count: available?.length },
     { id: "fontes", label: "Fontes", icon: Link2, count: markets?.length },
-    { id: "mcp", label: "Servidores MCP", icon: Server, count: mcps?.length },
+    { id: "mcp", label: "Servidores MCP", icon: Server },
   ];
 
   return (
@@ -203,7 +183,7 @@ export function ExtensionsView({ home, onClose }: { home: string; onClose: () =>
           )}
 
           {tab === "fontes" && <Markets markets={markets} busy={busy} act={act} reload={async () => { await loadMarkets(); await loadPlugins(); }} />}
-          {tab === "mcp" && <McpTab mcps={mcps} busy={busy} act={act} reload={loadMcp} />}
+          {tab === "mcp" && <McpTab home={home} toast={(ok, text) => setToast({ ok, text })} />}
         </div>
       </div>
     </div>
@@ -250,51 +230,138 @@ function Markets({ markets, busy, act, reload }: { markets: Market[] | null; bus
   );
 }
 
-function McpTab({ mcps, busy, act, reload }: { mcps: Mcp[] | null; busy: string | null; act: Act; reload: () => Promise<void> }) {
-  const [name, setName] = useState("");
-  const [target, setTarget] = useState("");
-  const [transport, setTransport] = useState("http");
+function McpTab({ home, toast }: { home: string; toast: (ok: boolean, text: string) => void }) {
+  const s = useSettings();
+  const maquinas = s.machines ?? [];
+  const [agente, setAgente] = useState<Agente>("claude");
+  const [onde, setOnde] = useState<Onde>("local");
+  const [lista, setLista] = useState<ServidorMcp[] | null>(null);
+  const [erro, setErro] = useState("");
+  const [busy, setBusy] = useState<string | null>(null);
+  const [apagar, setApagar] = useState<string | null>(null);
+  const [nome, setNome] = useState("");
+  const [tipo, setTipo] = useState<"web" | "comando">("web");
+  const [alvo, setAlvo] = useState("");
+  const [env, setEnv] = useState("");
   const [scope, setScope] = useState("user");
-  const add = () => {
-    const args = transport === "stdio"
-      ? ["mcp", "add", "--scope", scope, name.trim(), "--", ...target.trim().split(/\s+/)]
-      : ["mcp", "add", "--scope", scope, "--transport", transport, name.trim(), target.trim()];
-    act("add-mcp", args, `MCP ${name} adicionado`, reload).then(() => { setName(""); setTarget(""); });
+  const [term, setTerm] = useState<{ id: string; cmd: string; titulo: string; dica: string; pasta: string } | null>(null);
+  const seq = useRef(0);
+
+  const abrirTerminal = async (cmd: string, titulo: string, dica: string) => {
+    if (term) closeTerminal(term.id);
+    setTerm({ id: `mcp-${++seq.current}`, cmd, titulo, dica, pasta: await pastaDoTerminal(onde, home) });
   };
-  const icon = (t: Mcp["tone"]) => t === "ok" ? <CheckCircle2 size={14} /> : t === "warn" ? <AlertTriangle size={14} /> : t === "bad" ? <AlertTriangle size={14} /> : <PauseCircle size={14} />;
+  const fecharTerminal = () => { if (term) closeTerminal(term.id); setTerm(null); carregar(); };
+  useEffect(() => () => { if (term) closeTerminal(term.id); }, [term]);
+
+  const carregar = useCallback(async () => {
+    setLista(null);
+    setErro("");
+    setApagar(null);
+    try { setLista(await listarMcp(agente, onde, home)); }
+    catch (e) { setErro(String(e).replace(/^Error: /, "")); setLista([]); }
+  }, [agente, onde, home]);
+  useEffect(() => { carregar(); }, [carregar]);
+
+  const novo: NovoServidorMcp = { nome: nome.trim(), tipo, comando: tipo === "comando" ? alvo : "", url: tipo === "web" ? alvo : "", env: tipo === "comando" ? lerEnv(env) : {} };
+  const invalido = nome.trim() && alvo.trim() ? validarMcp(novo) : null;
+
+  const add = async () => {
+    if (!nome.trim() || !alvo.trim() || invalido) return;
+    if (addNoTerminal(agente, novo)) {
+      // O Codex abre o login do servidor já no `mcp add`: roda no terminal para dar para concluir.
+      abrirTerminal(linhaDeComando(agente, argsAdd(agente, novo)), `Adicionando ${novo.nome} ao ${adapterOf(agente).label}`, "se abrir o navegador, conclua o login lá");
+      setNome(""); setAlvo(""); setEnv("");
+      return;
+    }
+    setBusy("add");
+    try {
+      await adicionarMcp(agente, onde, home, novo, scope);
+      toast(true, `MCP ${novo.nome} adicionado ao ${adapterOf(agente).label}`);
+      setNome(""); setAlvo(""); setEnv("");
+      await carregar();
+    } catch (e) { toast(false, String(e).replace(/^Error: /, "")); }
+    finally { setBusy(null); }
+  };
+  const rm = async (n: string) => {
+    setBusy("rm-" + n);
+    try {
+      await removerMcp(agente, onde, home, n);
+      toast(true, `MCP ${n} removido`);
+      await carregar();
+    } catch (e) { toast(false, String(e).replace(/^Error: /, "")); }
+    finally { setBusy(null); setApagar(null); }
+  };
+
+  const icon = (t: ServidorMcp["tom"]) => t === "ok" ? <CheckCircle2 size={14} /> : t === "warn" || t === "bad" ? <AlertTriangle size={14} /> : <PauseCircle size={14} />;
+  const nomeAg = adapterOf(agente).label;
   return (
     <>
       <h2>Servidores MCP</h2>
-      <p className="muted">Ferramentas externas que o Claude pode usar. Os de plugins e do claude.ai aparecem aqui também.</p>
-      <div className="mcp-form">
-        <input placeholder="nome" value={name} onChange={(e) => setName(e.target.value)} spellCheck={false} />
-        <Select down value={transport} onChange={setTransport} options={[
-          { id: "http", label: "HTTP", hint: "Servidor remoto (URL)" },
-          { id: "sse", label: "SSE", hint: "Servidor remoto antigo (URL)" },
-          { id: "stdio", label: "Comando", hint: "Programa local (ex.: npx pacote)" },
-        ]} />
-        <input className="grow" placeholder={transport === "stdio" ? "npx -y @pacote/mcp" : "https://exemplo.com/mcp"} value={target} onChange={(e) => setTarget(e.target.value)} spellCheck={false} />
-        <Select down value={scope} options={SCOPES} onChange={setScope} />
-        <button className="btn primary" disabled={!name.trim() || !target.trim() || busy === "add-mcp"} onClick={add}><Plus size={13} /> Adicionar</button>
+      <p className="muted">Ferramentas externas que o agente pode usar. Tudo é gravado na configuração do próprio agente, pelo programa dele.</p>
+      <div className="ext-toolbar">
+        <Select down value={agente} onChange={(v) => setAgente(v as Agente)}
+          options={AGENTES.map((a) => ({ id: a, label: adapterOf(a).label }))} />
+        {maquinas.length > 0 && (
+          <Select down value={onde} onChange={setOnde}
+            options={[{ id: "local", label: "Este computador" }, ...maquinas.map((m) => ({ id: m.id, label: m.name, hint: m.target }))]} />
+        )}
+        <span className="grow" />
+        <button className="btn" onClick={carregar}><RefreshCw size={13} /> Verificar de novo</button>
       </div>
-      <div className="ext-toolbar"><button className="btn" onClick={reload}><RefreshCw size={13} /> Verificar de novo</button></div>
-      {mcps === null ? <div className="loading"><Loader2 size={18} className="spin" /> Verificando a saúde dos servidores…</div> : (
+      <div className="mcp-form">
+        <input placeholder="nome" value={nome} onChange={(e) => setNome(e.target.value)} spellCheck={false} />
+        <Select down value={tipo} onChange={(v) => setTipo(v as "web" | "comando")} options={[
+          { id: "web", label: "Endereço web", hint: "Servidor remoto (URL)" },
+          { id: "comando", label: "Comando", hint: "Programa local (ex.: npx pacote)" },
+        ]} />
+        <input className="grow" placeholder={tipo === "comando" ? "npx -y @pacote/mcp" : "https://exemplo.com/mcp"} value={alvo} onChange={(e) => setAlvo(e.target.value)} spellCheck={false} />
+        {agente === "claude" && <Select down value={scope} options={SCOPES} onChange={setScope} />}
+        <button className="btn primary" disabled={!nome.trim() || !alvo.trim() || !!invalido || busy === "add"} onClick={add}>
+          {busy === "add" ? <Loader2 size={13} className="spin" /> : <Plus size={13} />} Adicionar
+        </button>
+      </div>
+      {tipo === "comando" && (
+        <textarea className="mcp-env" rows={2} placeholder={"Variáveis de ambiente, uma por linha (opcional)\nCHAVE=valor"} value={env} onChange={(e) => setEnv(e.target.value)} spellCheck={false} />
+      )}
+      {invalido && <div className="notice error"><AlertTriangle size={13} /> {invalido}</div>}
+      {erro && <div className="notice error"><AlertTriangle size={13} /> {erro}</div>}
+      {term && (
+        <div className="setup-term">
+          <div className="setup-term-head">
+            <TerminalSquare size={14} /><span>{term.titulo}</span><span className="faint">· {term.dica}; Ctrl+C cancela</span>
+            <span className="grow" /><button className="btn sm" onClick={fecharTerminal}>Fechar terminal</button>
+          </div>
+          <div className="setup-term-body"><TerminalPane key={term.id} id={term.id} cwd={term.pasta} command={term.cmd} focus /></div>
+        </div>
+      )}
+      {lista === null ? <div className="loading"><Loader2 size={18} className="spin" /> Perguntando ao {nomeAg}…</div> : (
         <div className="ext-list">
-          {mcps.map((m) => {
-            const removable = !m.name.startsWith("claude.ai ") && !m.name.startsWith("plugin:");
-            return (
-              <div key={m.name} className="ext-item">
-                <div className={`mcp-dot ${m.tone}`}>{icon(m.tone)}</div>
-                <div className="ext-main">
-                  <div className="ext-name">{m.name}</div>
-                  <div className="ext-meta"><span className="muted mono">{m.target}</span></div>
-                </div>
-                <span className={`mcp-status ${m.tone}`}>{m.status}</span>
-                {removable && (busy === "rm-" + m.name ? <Loader2 size={16} className="spin" /> :
-                  <button className="icon-btn danger" title="Remover" onClick={() => act("rm-" + m.name, ["mcp", "remove", m.name], `MCP ${m.name} removido`, reload)}><Trash2 size={15} /></button>)}
+          {lista.length === 0 && !erro && <div className="muted">Nenhum servidor MCP no {nomeAg}.</div>}
+          {lista.map((m) => (
+            <div key={m.nome} className="ext-item">
+              <div className={`mcp-dot ${m.tom}`}>{icon(m.tom)}</div>
+              <div className="ext-main">
+                <div className="ext-name">{m.nome}</div>
+                {m.destino && <div className="ext-meta"><span className="muted mono">{m.destino}</span></div>}
               </div>
-            );
-          })}
+              <span className={`mcp-status ${m.tom}`}>{m.estado}</span>
+              {m.tom === "warn" && comandoLoginMcp(agente, m) && (
+                <button className="btn sm" title={comandoLoginMcp(agente, m)!} onClick={() => abrirTerminal(comandoLoginMcp(agente, m)!, `Entrando em ${m.nome}`,
+                  agente === "claude" ? "digite /mcp, escolha o servidor e conclua o login; depois /exit" : "conclua o login no navegador")}>
+                  <LogIn size={13} /> Entrar
+                </button>
+              )}
+              {m.removivel && (busy === "rm-" + m.nome ? <Loader2 size={16} className="spin" /> : apagar === m.nome ? (
+                <>
+                  <button className="btn sm" onClick={() => setApagar(null)}>Cancelar</button>
+                  <button className="btn sm danger" onClick={() => rm(m.nome)}>Remover</button>
+                </>
+              ) : (
+                <button className="icon-btn danger" title={agente === "opencode" ? "Remover (o Koda edita ~/.config/opencode/opencode.json)" : "Remover"} onClick={() => setApagar(m.nome)}><Trash2 size={15} /></button>
+              ))}
+            </div>
+          ))}
         </div>
       )}
     </>

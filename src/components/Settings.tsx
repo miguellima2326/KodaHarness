@@ -116,7 +116,7 @@ const engineIcon = (e: EngineId) => function EngineIcon({ size = 15 }: { size?: 
   return <EngineBadge engine={e} size={size + 3} />;
 };
 
-export function SettingsView({ home, onClose }: { home: string; onClose: () => void }) {
+export function SettingsView({ home, onClose, onAgents }: { home: string; onClose: () => void; onAgents?: () => void }) {
   const s = useSettings();
   const [tab, setTab] = useState<Tab>("geral");
   const enabled = ENGINE_ORDER.filter((e) => s.engines[e].enabled);
@@ -168,6 +168,7 @@ export function SettingsView({ home, onClose }: { home: string; onClose: () => v
             <>
               <h2>Agentes</h2>
               <p className="muted">Cada agente roda o próprio CLI oficial, então MCPs, plugins, skills e logins continuam os mesmos do terminal.</p>
+              {onAgents && <button className="btn" style={{ marginBottom: 14 }} onClick={onAgents}><Bot size={14} /> Instalar e entrar nos agentes…</button>}
               {ENGINE_ORDER.map((e) => <EngineCard key={e} id={e} />)}
             </>
           )}

@@ -1,6 +1,7 @@
 import { Sparkles, Gem, Scale, Zap, Hand, FilePen, Map as MapIcon, ShieldOff, Wand2 } from "lucide-react";
 import type { Item } from "../types";
-import { cacheCommands } from "../settings";
+import { cacheCommands, cacheModels } from "../settings";
+import { modelosClaude } from "../agents-logic";
 import type { FilePatch, SlashCommand } from "../types";
 import { endTurn, textOf, IS_WINDOWS, type Adapter } from "./base";
 
@@ -108,6 +109,11 @@ export const claude: Adapter = {
     });
   },
 
+  // Pede ao CLI a lista de modelos com as versões (Opus 5.6, Sonnet 5.5…) para o seletor.
+  onStarted(_s, ctx) {
+    ctx.write({ type: "control_request", request_id: "koda-init", request: { subtype: "initialize" } });
+  },
+
   interrupt(_s, ctx) {
     ctx.write({ type: "control_request", request_id: crypto.randomUUID(), request: { subtype: "interrupt" } });
   },
@@ -157,6 +163,15 @@ export const claude: Adapter = {
             canAlways: !!r.permission_suggestions?.length, raw: r.permission_suggestions,
           }],
         };
+      }
+      case "control_response": {
+        const r = msg.response;
+        if (r?.request_id !== "koda-init" || r.subtype !== "success") return s;
+        const lista = modelosClaude(r.response?.models);
+        if (!lista.length) return s;
+        cacheModels("claude", lista.filter((m) => m.id !== "default"));
+        const icone = (id: string) => id === "default" ? Sparkles : /opus|fable/.test(id) ? Gem : /haiku/.test(id) ? Zap : Scale;
+        return { ...s, dynModels: lista.map((m) => ({ ...m, icon: icone(m.id) })) };
       }
       case "rate_limit_event": {
         const w = msg.rate_limit_info?.unifiedWindows?.five_hour;
