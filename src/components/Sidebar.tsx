@@ -9,7 +9,7 @@ import { alternar, grupoAberto, organizar } from "../sidebar-logic";
 import { rotuloDaPasta } from "../remote";
 import { ehRemota, separar } from "../remote-logic";
 import { EngineBadge } from "./EngineBadge";
-import { estadoDe, type Comparacao } from "../comparar-logic";
+import { estadoDe, tituloDaComparacao, type Comparacao } from "../comparar-logic";
 
 function timeAgo(ms: number) {
   const s = (Date.now() - ms) / 1000;
@@ -139,7 +139,7 @@ export function Sidebar({
               return (
                 <button key={c.id} className={`row ${cmpSel === c.id ? "sel" : ""}`} onClick={() => onCmp(c.id)} title={c.tarefa}>
                   <Columns3 size={14} className="cmp-row-ico" />
-                  <span className="row-title">{c.tarefa}</span>
+                  <span className="row-title">{tituloDaComparacao(c)}</span>
                   <span className={r.cls === "wait" ? "row-wait" : `row-time ${r.cls}`}>{r.txt}</span>
                 </button>
               );

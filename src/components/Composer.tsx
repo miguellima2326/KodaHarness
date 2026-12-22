@@ -14,7 +14,7 @@ export function Composer({
   onInterrupt: () => void;
   onOption: (k: "model" | "permissionMode", v: string) => void;
 }) {
-  const [text, setText] = useState("");
+  const [text, setText] = useState(s.rascunho ?? "");
   const [hi, setHi] = useState(0);
   const [dismissed, setDismissed] = useState(false);
   const ta = useRef<HTMLTextAreaElement>(null);

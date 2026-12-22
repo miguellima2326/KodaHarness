@@ -5,6 +5,8 @@ import { Power, FolderOpen, GitBranch, Plus, SquareTerminal, GitCompareArrows, X
 import { TerminalPane, closeTerminal } from "./components/Terminal";
 import { PrepDialog } from "./components/PrepDialog";
 import { GastoChip } from "./components/GastoChip";
+import { issuesGuardadas, tituloDaSessao } from "./issue-logic";
+import { avisarNaIssue } from "./github";
 import { UsoView } from "./components/UsoView";
 import { NewCompare, type NovaComparacao } from "./components/NewCompare";
 import { CompareView } from "./components/CompareView";
@@ -52,8 +54,10 @@ function kodaEstado(s: Session): KodaEstado {
 
 function fromMeta(m: SessionMeta): Session {
   const cfg = getSettings().engines.claude;
+  const issue = issuesGuardadas(localStorage.getItem("koda.issues"))[m.id];
   return {
-    localId: m.id, engine: "claude", remoteId: m.id, path: m.path, cwd: m.cwd, title: m.title, branch: m.branch,
+    localId: m.id, engine: "claude", remoteId: m.id, path: m.path, cwd: m.cwd, branch: m.branch, issue,
+    title: issue ? tituloDaSessao(issue.numero, issue.titulo) : m.title,
     gasto: gastoGuardado({ localId: m.id, remoteId: m.id }),
     updatedMs: m.updatedMs, items: [], streaming: "", thinkBuf: "", status: "idle", live: false, loaded: false,
     model: cfg.defaultModel, permissionMode: cfg.defaultMode, unread: false,
@@ -122,7 +126,14 @@ export default function App() {
   const patch = useCallback((id: string, fn: (s: Session) => Session) => {
     const s = store.current.get(id);
     if (!s) return;
-    store.current.set(id, fn(s));
+    const n = fn(s);
+    store.current.set(id, n);
+    // Lembra a issue pelo id do agente, para sessões que voltam do histórico dele (specs/009).
+    if (n.issue && n.remoteId && !s.remoteId) {
+      const m = issuesGuardadas(localStorage.getItem("koda.issues"));
+      m[n.remoteId] = n.issue;
+      localStorage.setItem("koda.issues", JSON.stringify(m));
+    }
     commit();
   }, [commit]);
 
@@ -347,6 +358,7 @@ export default function App() {
       ...x, updatedMs: Date.now(),
       title: x.title === "Nova sessão" ? text.slice(0, 60) : x.title,
       items: [...x.items, { kind: "user", text }],
+      rascunho: undefined,
       prep: esperando && x.prep ? { ...x.prep, fila: [...(x.prep.fila ?? []), text] } : x.prep,
     }));
     // Durante a preparação a mensagem espera (specs/006, FR-004).
@@ -389,7 +401,9 @@ export default function App() {
       updateSettings((x) => ({ ...x, sidebar: { ...(x.sidebar ?? {}), escondidos: (x.sidebar?.escondidos ?? []).filter((c) => c !== o.cwd) } }));
     const id = crypto.randomUUID();
     store.current.set(id, {
-      localId: id, engine: o.engine, cwd: o.cwd, branch: o.branch, title: "Nova sessão", updatedMs: Date.now(), items: [],
+      localId: id, engine: o.engine, cwd: o.cwd, branch: o.branch, updatedMs: Date.now(), items: [],
+      title: o.issue ? tituloDaSessao(o.issue.vinculada.numero, o.issue.vinculada.titulo) : "Nova sessão",
+      issue: o.issue?.vinculada, rascunho: o.issue?.mensagem,
       streaming: "", thinkBuf: "", status: "idle", live: false, loaded: true,
       model: o.model, permissionMode: o.permissionMode, unread: false,
     });
@@ -400,6 +414,11 @@ export default function App() {
       setView("chat");
     }
     if (o.prep) preparar(id, o.prep.raiz, o.prep.prep);
+    // Avisar na issue (specs/009, FR-005): comentário + responsável, com a conta do gh.
+    if (o.issue?.avisar) {
+      const n = o.issue.vinculada.numero;
+      avisarNaIssue(o.cwd, n, o.branch).then((e) => setCmpAviso(e ? { tone: "error", text: `Não consegui avisar na issue #${n}: ${e}` } : { tone: "info", text: `Issue #${n}: comentei e atribuí a você.` }));
+    }
     return id;
   }, [commit, preparar]);
 
@@ -417,12 +436,17 @@ export default function App() {
     const id = create({
       engine: p.engine, cwd: wt.path, model: p.model || cfg.defaultModel, permissionMode: cfg.defaultMode, branch: wt.branch,
       prep: temPrep ? { raiz: c.raiz, prep: prep!.prep } : undefined,
+      issue: c.issue ? { vinculada: c.issue, mensagem: "", avisar: false } : undefined,
     }, false);
     send(id, c.tarefa);
   }, [create, send]);
 
   const comparar = useCallback((n: NovaComparacao) => {
-    const c: Comparacao = { id: crypto.randomUUID().replace(/-/g, ""), tarefa: n.tarefa, raiz: n.raiz, origem: n.origem, base: n.base, participantes: n.participantes, criadaMs: Date.now() };
+    const c: Comparacao = { id: crypto.randomUUID().replace(/-/g, ""), tarefa: n.tarefa, raiz: n.raiz, origem: n.origem, base: n.base, participantes: n.participantes, criadaMs: Date.now(), issue: n.issue };
+    if (n.issue && n.avisar) {
+      const num = n.issue.numero;
+      avisarNaIssue(n.raiz, num).then((e) => setCmpAviso(e ? { tone: "error", text: `Não consegui avisar na issue #${num}: ${e}` } : { tone: "info", text: `Issue #${num}: comentei e atribuí a você.` }));
+    }
     guardarComparacoes([c, ...listarComparacoes()]);
     setShowNewCmp(false);
     setCmpSel(c.id);
@@ -541,7 +565,7 @@ export default function App() {
           </div>
         )}
       </main>
-      {showNew && <NewSession home={home} onCreate={(o) => { create(o); }} onClose={() => setShowNew(false)} />}
+      {showNew && <NewSession home={home} sessoes={sessions} onCreate={(o) => { create(o); }} onAbrirSessao={(id) => { setShowNew(false); select(id); }} onClose={() => setShowNew(false)} />}
       {showNewCmp && (
         <NewCompare home={home} cwdInicial={selected ? store.current.get(selected)?.cwd : undefined}
           onCreate={comparar} onClose={() => setShowNewCmp(false)} onAgentes={() => { setShowNewCmp(false); setView("setup"); }} />
@@ -807,7 +831,7 @@ function Chat({
       </div>
       {showChanges === "1" && (
         <ChangesPanel
-          cwd={s.cwd} title={s.title} refreshKey={`${s.status}-${s.items.length}`} busy={s.status === "running"}
+          cwd={s.cwd} title={s.title} issue={s.issue} refreshKey={`${s.status}-${s.items.length}`} busy={s.status === "running"}
           onSendReview={onSend} onClose={() => setShowChanges("0")}
           onWorktreeRemoved={(msg) => {
             if (s.live) onStop();

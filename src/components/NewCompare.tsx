@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react";
+import { IssuePicker } from "./IssuePicker";
+import { mensagemDaIssue, type IssueVinculada } from "../issue-logic";
 import { open } from "@tauri-apps/plugin-dialog";
-import { X, AlertCircle, FolderOpen, Columns3, Plus, Laptop, Server, Loader2, Hourglass } from "lucide-react";
+import { X, AlertCircle, FolderOpen, Columns3, Plus, Laptop, Server, Loader2, Hourglass, CircleDot } from "lucide-react";
 import type { EngineId } from "../types";
 import { adapterOf, ENGINE_ORDER, modelOptions } from "../engines";
 import { useSettings } from "../settings";
@@ -13,7 +15,7 @@ import { verificarAgentes, type Verificado } from "../agents";
 import { pontoDePartida } from "../comparar";
 import { MAX_PARTICIPANTES, participantesPadrao, validar, type Participante } from "../comparar-logic";
 
-export type NovaComparacao = { tarefa: string; raiz: string; origem: string; base: string; participantes: Participante[] };
+export type NovaComparacao = { tarefa: string; raiz: string; origem: string; base: string; participantes: Participante[]; issue?: IssueVinculada; avisar?: boolean };
 
 const MOTIVO: Record<string, string> = {
   "nao-instalado": "não instalado",
@@ -39,6 +41,8 @@ export function NewCompare({ home, cwdInicial, onCreate, onClose, onAgentes }: {
   const cwd = m ? juntar(m.id, rpath || m.home || "/") : pastaLocal;
 
   const [tarefa, setTarefa] = useState("");
+  const [issue, setIssue] = useState<{ v: IssueVinculada; avisar: boolean } | null>(null);
+  const [verIssues, setVerIssues] = useState(false);
   const [etapas, setEtapas] = useState(localStorage.getItem("koda.cmp.etapas") === "1");
   const [situ, setSitu] = useState<Partial<Record<EngineId, Verificado>> | null>(null);
   const [ps, setPs] = useState<Participante[]>([]);
@@ -90,7 +94,7 @@ export function NewCompare({ home, cwdInicial, onCreate, onClose, onAgentes }: {
   const criar = () => {
     if (problema || !partida || "erro" in partida) return;
     setCriando(true);
-    onCreate({ tarefa: tarefa.trim(), raiz: cwd, origem: partida.origem, base: partida.base, participantes: ps });
+    onCreate({ tarefa: tarefa.trim(), raiz: cwd, origem: partida.origem, base: partida.base, participantes: ps, issue: issue?.v, avisar: issue?.avisar });
   };
 
   const casa = m ? m.home ?? "" : home;
@@ -110,7 +114,17 @@ export function NewCompare({ home, cwdInicial, onCreate, onClose, onAgentes }: {
           <button className="icon-btn" onClick={onClose} disabled={criando}><X size={16} /></button>
         </div>
 
-        <div className="field-label">Tarefa</div>
+        <div className="field-label cmp-tarefa-label">
+          <span>Tarefa{issue && <span className="issue-escolhida sm"><CircleDot size={12} /> #{issue.v.numero}<button className="icon-btn sm" title="Não usar issue" onClick={() => { setIssue(null); setTarefa(""); }}><X size={11} /></button></span>}</span>
+          {partida && !("erro" in partida) && !issue && <button className="btn sm" onClick={() => setVerIssues(true)}><CircleDot size={12} /> A partir de uma issue</button>}
+        </div>
+        {verIssues && (
+          <IssuePicker cwd={cwd} sessoes={[]} onClose={() => setVerIssues(false)}
+            onEscolher={(c, avisar) => {
+              setIssue({ v: { numero: c.number, titulo: c.title, url: c.url }, avisar });
+              setTarefa(mensagemDaIssue(c)); setVerIssues(false);
+            }} />
+        )}
         <textarea className="input cmp-tarefa" rows={3} autoFocus value={tarefa} onChange={(e) => setTarefa(e.target.value)}
           placeholder="Ex.: adicione validação de e-mail no formulário de cadastro, com testes"
           onKeyDown={(e) => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) criar(); }} />

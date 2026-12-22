@@ -28,6 +28,8 @@ export type Comparacao = {
   base: string;
   participantes: Participante[];
   vencedor?: string;
+  /** Issue do GitHub de onde veio a tarefa (specs/009). */
+  issue?: import("./issue-logic").IssueVinculada;
   criadaMs: number;
   /** Comando de testes do projeto (pedido uma vez). */
   testes?: string;
@@ -37,6 +39,10 @@ export const MIN_PARTICIPANTES = 2;
 export const MAX_PARTICIPANTES = 4;
 
 /** Por que não dá para comparar assim (ou null se está tudo certo). */
+/** Nome curto da comparação (lista e cabeçalho): a issue, se veio de uma. */
+export const tituloDaComparacao = (c: { tarefa: string; issue?: { numero: number; titulo: string } }) =>
+  c.issue ? `#${c.issue.numero} ${c.issue.titulo}` : c.tarefa;
+
 export function validar(tarefa: string, ps: Participante[]): string | null {
   if (!tarefa.trim()) return "Escreva a tarefa.";
   if (ps.length < MIN_PARTICIPANTES) return "Escolha pelo menos 2 participantes.";

@@ -103,3 +103,8 @@ export function filtrar(lista: IssueResumo[], busca: string): IssueResumo[] {
   if (!q) return lista;
   return lista.filter((i) => String(i.number) === q || i.title.toLowerCase().includes(q) || i.labels.some((l) => l.name.toLowerCase().includes(q)));
 }
+
+/** Issues de sessões cujo histórico vem do agente (Claude): guardadas pelo id dele. */
+export function issuesGuardadas(raw: string | null): Record<string, IssueVinculada> {
+  try { const j = JSON.parse(raw ?? "{}"); return j && typeof j === "object" && !Array.isArray(j) ? j : {}; } catch { return {}; }
+}

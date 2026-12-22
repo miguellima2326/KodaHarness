@@ -10,6 +10,7 @@ import {
   jobDoLink, linkDaSaida, limparLog, situacaoDaVerificacao, situacaoDoPr,
   type FalhaDaEsteira, type GhEstado, type PedidoDePr, type PrDaSessao, type Verificacao,
 } from "./github-logic";
+import { lerIssue, lerIssues, type IssueCompleta, type IssueResumo } from "./issue-logic";
 
 type Out = { code: number | null; stdout: string; stderr: string };
 
@@ -145,4 +146,31 @@ export async function logDaFalha(cwd: string, v: Verificacao): Promise<FalhaDaEs
 /** Abre um link no navegador padrão. */
 export function abrirNoNavegador(url: string) {
   import("@tauri-apps/plugin-opener").then((m) => m.openUrl(url)).catch(() => window.open(url, "_blank"));
+}
+
+/* ---------------- issues (specs/009) ---------------- */
+
+const CAMPOS_LISTA = "number,title,url,labels,assignees,comments,updatedAt";
+
+/** Issues abertas do repositório da pasta. */
+export async function listarIssues(cwd: string, f: { minhas?: boolean; rotulo?: string } = {}): Promise<{ ok: true; issues: IssueResumo[] } | { ok: false; erro: string }> {
+  const args = ["issue", "list", "--state", "open", "--limit", "100", "--json", CAMPOS_LISTA];
+  if (f.minhas) args.push("--assignee", "@me");
+  if (f.rotulo) args.push("--label", f.rotulo);
+  const r = await gh(cwd, args);
+  if (r.code !== 0) return { ok: false, erro: erroDe(r) || "Não consegui listar as issues." };
+  return { ok: true, issues: lerIssues(r.stdout) };
+}
+
+export async function lerUmaIssue(cwd: string, numero: number): Promise<IssueCompleta | null> {
+  const r = await gh(cwd, ["issue", "view", String(numero), "--json", "number,title,url,body,labels,author,comments"]);
+  return r.code === 0 ? lerIssue(r.stdout) : null;
+}
+
+/** Comenta e se atribui na issue (opcional, FR-005). Devolve o erro, se houver. */
+export async function avisarNaIssue(cwd: string, numero: number, branch?: string): Promise<string | null> {
+  const c = await gh(cwd, ["issue", "comment", String(numero), "--body", `Em andamento no Koda${branch ? ` (branch \`${branch}\`)` : ""}.`]);
+  if (c.code !== 0) return erroDe(c) || "Não consegui comentar.";
+  const a = await gh(cwd, ["issue", "edit", String(numero), "--add-assignee", "@me"]);
+  return a.code === 0 ? null : erroDe(a) || "Não consegui me atribuir.";
 }

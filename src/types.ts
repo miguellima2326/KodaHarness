@@ -53,6 +53,10 @@ export interface Session {
   gasto?: import("./gasto-logic").Gasto;
   /** Claude por assinatura (custo é o equivalente na API). */
   assinatura?: boolean;
+  /** Issue do GitHub que originou a sessão (specs/009). */
+  issue?: import("./issue-logic").IssueVinculada;
+  /** Texto inicial da caixa de mensagem (ex.: a issue), até a primeira mensagem. */
+  rascunho?: string;
   /** Preparação do worktree desta sessão (specs/006). */
   prep?: { estado: "copiando" | "rodando" | "ok" | "falhou"; comando?: string; copiados?: string[]; erro?: string; fila?: string[]; seguir?: boolean };
   dynModels?: Option[]; // opções que o motor informou ao iniciar (ACP)
