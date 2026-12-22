@@ -19,6 +19,7 @@ import {
   type Comparacao, type Estado, type Numstat, type Participante,
 } from "../comparar-logic";
 import { pastaParaExibir } from "../remote";
+import { fmtCusto, fmtTokens, temDados, totalTokens } from "../gasto-logic";
 
 type Resumo = Numstat & { tree: string };
 type Teste = { rodando: boolean; code?: number; saida?: string };
@@ -97,6 +98,12 @@ export function CompareView({ c, sessoes, home, onAbrir, onAnswer, onSend, onCha
     }
   };
 
+  // Gasto de cada participante e o total da comparação (specs/008).
+  const gastos = c.participantes.map((p) => sessaoDe(p)?.gasto).filter((g) => temDados(g));
+  const totalT = gastos.reduce((a, g) => a + totalTokens(g!), 0);
+  const comCusto = gastos.filter((g) => g!.custo != null);
+  const totalC = comCusto.reduce((a, g) => a + g!.custo!, 0);
+
   const nomesRepetidos = c.participantes.filter((p, i, l) => l.findIndex((x) => x.engine === p.engine) !== i).length > 0;
   const titulo = (p: Participante) => nomeP(p) + (nomesRepetidos && c.participantes.filter((x) => x.engine === p.engine).length > 1 ? ` · ${p.model || "padrão"}` : "");
 
@@ -109,6 +116,7 @@ export function CompareView({ c, sessoes, home, onAbrir, onAnswer, onSend, onCha
           <div className="chat-sub">
             Comparação · {pastaParaExibir(c.raiz, home)} · a partir de <code>{c.origem}</code> <code>{c.base.slice(0, 7)}</code>
             {todosPararam(estados) && <span className="cmp-fim"><Check size={12} /> todos terminaram</span>}
+            {totalT > 0 && <span className="cmp-gasto-total" title="Soma do que os agentes informaram">· {fmtTokens(totalT)} tokens{comCusto.length > 0 && <> · {fmtCusto(totalC)}{comCusto.length < gastos.length ? " (só de quem informa custo)" : ""}</>}</span>}
           </div>
         </div>
         <button className="btn sm" onClick={() => pedirOuTestar("*")} title={cmdTestes ? `Rodar ${cmdTestes} em todos` : "Rodar os testes em todos"}><FlaskConical size={13} /> Testar todos</button>
@@ -141,7 +149,10 @@ export function CompareView({ c, sessoes, home, onAbrir, onAnswer, onSend, onCha
                   {e === "espera" && <Hourglass size={11} />}
                   {ROTULO_ESTADO[e]}
                 </span>
-                {inicio > 0 && <span className="faint">{duracao(fim - inicio)}</span>}
+                <span className="faint">
+                  {s?.gasto && temDados(s.gasto) && <span className="cmp-gasto" title="Tokens e custo informados pelo agente">{fmtTokens(totalTokens(s.gasto))} tok{s.gasto.custo != null ? ` · ${fmtCusto(s.gasto.custo)}` : ""} · </span>}
+                  {inicio > 0 && duracao(fim - inicio)}
+                </span>
               </div>
 
               {e === "removido" ? (

@@ -49,6 +49,10 @@ export interface Session {
   unread: boolean;
   /** Quando o turno atual começou (para "não avisar tarefas rápidas"). */
   turnStartMs?: number;
+  /** Tokens e custo informados pelo agente (specs/008). */
+  gasto?: import("./gasto-logic").Gasto;
+  /** Claude por assinatura (custo é o equivalente na API). */
+  assinatura?: boolean;
   /** Preparação do worktree desta sessão (specs/006). */
   prep?: { estado: "copiando" | "rodando" | "ok" | "falhou"; comando?: string; copiados?: string[]; erro?: string; fila?: string[]; seguir?: boolean };
   dynModels?: Option[]; // opções que o motor informou ao iniciar (ACP)

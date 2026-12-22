@@ -38,6 +38,7 @@ O **Koda** é um app desktop feito em [Tauri 2](https://tauri.app) (Rust + React
 | **Worktree por sessão** | Cada agente pode trabalhar numa cópia isolada do repositório, numa branch `koda/<nome>`. |
 | **Worktree pronto para usar** | Ao criar o worktree, copia os `.env*`, instala as dependências no terminal da sessão (a primeira mensagem espera) e oferece **Rodar** com uma porta própria por worktree e link para o navegador. Configurável por projeto, ou no arquivo `.koda/worktree.json` do repositório para o time. |
 | **Comparar agentes** | A mesma tarefa para 2 a 4 agentes, cada um no seu worktree; tela lado a lado com estado, arquivos, diff de cada um e entre dois, testes e permissões. Escolha o vencedor e traga as alterações (sem commit), abra o PR ou continue a conversa. Modo em etapas para gastar menos o limite (Ctrl+Shift+N). |
+| **Tokens e custo** | Cada conversa mostra tokens, custo (quando o agente informa; em assinatura, o equivalente na API) e quanto do contexto já foi usado, com aviso a partir de 80% e "Compactar agora" no Claude. A tela **Uso** soma por agente, projeto e dia. |
 
 ## Instalação
 

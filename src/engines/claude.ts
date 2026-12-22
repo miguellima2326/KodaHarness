@@ -3,6 +3,7 @@ import type { Item } from "../types";
 import { cacheCommands, cacheModels } from "../settings";
 import { modelosClaude } from "../agents-logic";
 import { usoClaude } from "../usage-logic";
+import { compactou, novoProcesso, somarClaude } from "../gasto-logic";
 import type { FilePatch, SlashCommand } from "../types";
 import { endTurn, textOf, IS_WINDOWS, type Adapter } from "./base";
 
@@ -112,6 +113,8 @@ export const claude: Adapter = {
 
   // Pede ao CLI a lista de modelos com as versões (Opus 5.6, Sonnet 5.5…) para o seletor.
   onStarted(_s, ctx) {
+    // Processo novo: o custo acumulado que o Claude informa recomeça do zero (specs/008).
+    ctx.patch((x) => ({ ...x, gasto: novoProcesso(x.gasto) }));
     ctx.write({ type: "control_request", request_id: "koda-init", request: { subtype: "initialize" } });
   },
 
@@ -126,8 +129,10 @@ export const claude: Adapter = {
           const known = new Map((s.commands ?? []).map((c) => [c.name, c]));
           const commands: SlashCommand[] = (msg.slash_commands ?? []).map((n: string) => known.get(n) ?? { name: n });
           if (commands.length) cacheCommands("claude", commands);
-          return { ...s, remoteId: msg.session_id, commands: commands.length ? commands : s.commands };
+          const assinatura = msg.apiKeySource === "none";
+          return { ...s, remoteId: msg.session_id, commands: commands.length ? commands : s.commands, gasto: s.gasto ? { ...s.gasto, assinatura } : s.gasto, assinatura };
         }
+        if (msg.subtype === "compact_boundary") return { ...s, gasto: compactou(s.gasto, msg.compact_metadata) };
         if (msg.subtype === "commands_changed" && Array.isArray(msg.commands)) {
           const commands: SlashCommand[] = msg.commands.map((c: any) => ({ name: c.name, description: c.description, hint: c.argumentHint }));
           cacheCommands("claude", commands);
@@ -178,7 +183,11 @@ export const claude: Adapter = {
         fx.usage = usoClaude(msg.rate_limit_info) ?? undefined;
         return s;
       }
-      case "result":
+      case "result": {
+        const g = somarClaude(s.gasto, msg);
+        if (s.assinatura) g.assinatura = true;
+        s = { ...s, gasto: g };
+      }
         return endTurn(s, fx, msg.is_error || msg.subtype?.startsWith("error") ? msg.result || `Erro: ${msg.subtype}` : undefined);
     }
     return s;
