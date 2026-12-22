@@ -283,6 +283,7 @@ export default function App() {
             onInterrupt={() => interrupt(current.localId)}
             onStop={() => invoke("stop_process", { localId: current.localId })}
             onOption={(k, v) => setOption(current.localId, k, v)}
+            onNotice={(text, tone) => patch(current.localId, (x) => ({ ...x, items: [...x.items, { kind: "notice", tone, text }] }))}
           />
         ) : (
           <div className="empty">
@@ -307,7 +308,7 @@ function usePref(key: string, init: string): [string, (v: string) => void] {
 }
 
 function Chat({
-  s, home, showThinking, onSend, onAnswer, onInterrupt, onStop, onOption,
+  s, home, showThinking, onSend, onAnswer, onInterrupt, onStop, onOption, onNotice,
 }: {
   s: Session;
   home: string;
@@ -316,6 +317,7 @@ function Chat({
   onAnswer: (requestId: string, c: "allow" | "always" | "deny") => void;
   onInterrupt: () => void;
   onStop: () => void;
+  onNotice: (text: string, tone: "info" | "error") => void;
   onOption: (k: "model" | "permissionMode", v: string) => void;
 }) {
   const scroller = useRef<HTMLDivElement>(null);
@@ -435,6 +437,14 @@ function Chat({
         <ChangesPanel
           cwd={s.cwd} refreshKey={`${s.status}-${s.items.length}`} busy={s.status === "running"}
           onSendReview={onSend} onClose={() => setShowChanges("0")}
+          onWorktreeRemoved={(msg) => {
+            if (s.live) onStop();
+            for (const t of termTabs.get(s.localId) ?? []) closeTerminal(t);
+            termTabs.delete(s.localId);
+            setShowTerm("0");
+            setShowChanges("0");
+            onNotice(msg, "info");
+          }}
         />
       )}
       </div>
