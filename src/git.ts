@@ -1,10 +1,19 @@
 import { invoke } from "@tauri-apps/api/core";
 import type { FilePatch, Hunk } from "./types";
+import { remoteDe } from "./remote";
+import { ehRemota, rebasear, separar } from "./remote-logic";
 
 type Out = { code: number; stdout: string; stderr: string };
 
+/**
+ * Roda o git na máquina da pasta. Pastas e argumentos `ssh://…` viram caminhos reais;
+ * caminhos que o git devolve são marcados de volta com `rebasear` (research §7).
+ */
 export function git(cwd: string, args: string[]): Promise<Out> {
-  return invoke<Out>("run_capture", { program: "git", args, cwd, env: null });
+  let r;
+  try { r = remoteDe(cwd); } catch (e) { return Promise.resolve({ code: 1, stdout: "", stderr: String(e) }); }
+  const real = args.map((a) => (ehRemota(a) ? separar(a).path : a));
+  return invoke<Out>("run_capture", { program: "git", args: real, cwd: r.path, env: null, remote: r.remote });
 }
 
 export type FileStatus = "M" | "A" | "D" | "R" | "?" | "U";
@@ -17,7 +26,7 @@ export type RepoState =
 export async function repoState(cwd: string): Promise<RepoState> {
   const top = await git(cwd, ["rev-parse", "--show-toplevel"]).catch(() => null);
   if (!top || top.code !== 0) return { kind: "none" };
-  const root = top.stdout.trim().replace(/\\/g, "/");
+  const root = rebasear(cwd, top.stdout.trim().replace(/\\/g, "/"));
   const [st, br, num, ahead] = await Promise.all([
     git(root, ["status", "--porcelain=v1", "-uall"]),
     git(root, ["rev-parse", "--abbrev-ref", "HEAD"]),
@@ -94,7 +103,7 @@ export async function commitAll(root: string, message: string): Promise<Out> {
 export async function createWorktree(cwd: string, name: string): Promise<{ ok: true; path: string; branch: string } | { ok: false; error: string }> {
   const top = await git(cwd, ["rev-parse", "--show-toplevel"]);
   if (top.code !== 0) return { ok: false, error: "Essa pasta não é um repositório git." };
-  const root = top.stdout.trim();
+  const root = rebasear(cwd, top.stdout.trim());
   const head = await git(root, ["rev-parse", "--verify", "HEAD"]);
   if (head.code !== 0) return { ok: false, error: "O repositório ainda não tem nenhum commit." };
   const slug = name.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^a-z0-9._-]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40) || "sessao";
@@ -111,7 +120,7 @@ export type WorktreeInfo = { path: string; mainRoot: string; branch: string; dir
 export async function worktreeInfo(cwd: string): Promise<WorktreeInfo | null> {
   const r = await git(cwd, ["rev-parse", "--path-format=absolute", "--git-dir", "--git-common-dir", "--show-toplevel"]).catch(() => null);
   if (!r || r.code !== 0) return null;
-  const [gitDir, commonDir, top] = r.stdout.replace(/\r/g, "").trim().split("\n").map((s) => s.replace(/\\/g, "/"));
+  const [gitDir, commonDir, top] = r.stdout.replace(/\r/g, "").trim().split("\n").map((s) => rebasear(cwd, s.replace(/\\/g, "/")));
   if (!gitDir || gitDir === commonDir) return null;
   const mainRoot = commonDir.replace(/\/\.git\/?$/, "");
   const [br, st] = await Promise.all([

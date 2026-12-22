@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { isPermissionGranted, requestPermission, sendNotification } from "@tauri-apps/plugin-notification";
-import { Power, FolderOpen, GitBranch, Plus, SquareTerminal, GitCompareArrows, X } from "lucide-react";
+import { Power, FolderOpen, GitBranch, Plus, SquareTerminal, GitCompareArrows, X, Server } from "lucide-react";
 import { TerminalPane, closeTerminal } from "./components/Terminal";
 import { ChangesPanel } from "./components/Changes";
 import { Sidebar, projectName } from "./components/Sidebar";
@@ -18,6 +18,8 @@ import { claudeHistoryToItems } from "./engines/claude";
 import type { Ctx, Effects } from "./engines/base";
 import { getSettings, parseEnv, useSettings } from "./settings";
 import type { Item, Session, SessionMeta, Usage } from "./types";
+import { pastaParaExibir, remoteDe, rotuloDaPasta } from "./remote";
+import { programaRemoto, separar, tipoDoErro } from "./remote-logic";
 import "./App.css";
 
 type View = "chat" | "settings" | "extensions";
@@ -138,6 +140,16 @@ export default function App() {
         const errs = stderr.current.get(localId) ?? [];
         stderr.current.delete(localId);
         const crashed = data.code !== 0 && data.code != null;
+        const maq = rotuloDaPasta(s.cwd);
+        if (maq && (data.code === 255 || data.code === 97)) {
+          // ssh sai com 255 quando a conexão cai ou não abre; 97 = pasta não existe lá (research §3).
+          const texto = data.code === 97
+            ? `A pasta desta sessão não existe mais em ${maq}.`
+            : `Conexão perdida com ${maq}${errs.length ? `: ${tipoDoErro(errs.join("\n")).mensagem}` : "."} Envie uma mensagem para reconectar e continuar de onde parou.`;
+          patch(localId, (x) => ({ ...x, live: false, status: "idle", streaming: "", thinkBuf: "", items: [...x.items, { kind: "notice", tone: "error", text: texto }] }));
+          save(localId);
+          return;
+        }
         patch(localId, (x) => ({
           ...x, live: false, status: "idle", streaming: "", thinkBuf: "",
           items: crashed || (x.status !== "idle" && errs.length)
@@ -203,9 +215,18 @@ export default function App() {
     const adapter = adapterOf(s.engine);
     const cfg = getSettings().engines[s.engine];
     const { program, args } = adapter.command(s, cfg);
-    await invoke("start_process", {
-      opts: { localId: id, program, args, cwd: s.cwd, env: parseEnv(cfg.env, homeRef.current) },
-    });
+    const r = remoteDe(s.cwd);
+    if (r.maquina) {
+      // Na máquina remota: o programa é o que o teste encontrou lá (o caminho local não vale).
+      const p = programaRemoto(program, r.maquina.bins ?? {});
+      await invoke("start_process", {
+        opts: { localId: id, program: p.programa, args, cwd: r.path, env: parseEnv(cfg.env, r.maquina.home || "~"), remote: r.remote },
+      });
+    } else {
+      await invoke("start_process", {
+        opts: { localId: id, program, args, cwd: s.cwd, env: parseEnv(cfg.env, homeRef.current) },
+      });
+    }
     patch(id, (x) => ({ ...x, live: true }));
     adapter.onStarted?.(store.current.get(id)!, ctxFor(id));
   }, [patch, ctxFor]);
@@ -377,7 +398,8 @@ function Chat({
           <h1>{s.title}</h1>
           <div className="chat-sub">
             <EngineBadge engine={s.engine} size={13} /> {adapterOf(s.engine).label} <span className="sep">·</span>
-            <FolderOpen size={12} /> {home && s.cwd.startsWith(home) ? "~" + s.cwd.slice(home.length) : s.cwd}
+            {rotuloDaPasta(s.cwd) && <><span className="mach-tag"><Server size={11} /> {rotuloDaPasta(s.cwd)}</span></>}
+            <FolderOpen size={12} /> {pastaParaExibir(s.cwd, home)}
             {s.branch && <><GitBranch size={12} /> {s.branch}</>}
           </div>
         </div>
@@ -402,7 +424,7 @@ function Chat({
             <div className="hint">Sessão nova com <b>{adapterOf(s.engine).label}</b> em <b>{projectName(s.cwd, home)}</b>. Mande a primeira mensagem.</div>
           )}
           {items.map((it, i) => (
-            <MessageItem key={i} item={it} cwd={s.cwd} onPermission={(c) => it.kind === "permission" && onAnswer(it.requestId, c)} />
+            <MessageItem key={i} item={it} cwd={separar(s.cwd).path} onPermission={(c) => it.kind === "permission" && onAnswer(it.requestId, c)} />
           ))}
           {showThinking && s.thinkBuf && <div className="thinking live"><div className="thinking-body">{s.thinkBuf}</div></div>}
           {s.streaming && <div className="msg assistant streaming"><Markdown text={s.streaming} /></div>}
@@ -426,7 +448,7 @@ function Chat({
             ))}
             <button className="icon-btn sm" title="Novo terminal" onClick={addTab}><Plus size={13} /></button>
             <span className="grow" />
-            <span className="term-cwd">{home && s.cwd.startsWith(home) ? "~" + s.cwd.slice(home.length) : s.cwd}</span>
+            <span className="term-cwd">{rotuloDaPasta(s.cwd) ? `${rotuloDaPasta(s.cwd)}: ` : ""}{pastaParaExibir(s.cwd, home)}</span>
             <button className="icon-btn sm" title="Esconder" onClick={() => setShowTerm("0")}><X size={13} /></button>
           </div>
           <TerminalPane key={activeTab} id={activeTab} cwd={s.cwd} focus />

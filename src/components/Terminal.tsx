@@ -3,6 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { Terminal as XTerm } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
+import { remoteDe } from "../remote";
 import "@xterm/xterm/css/xterm.css";
 
 /** Um terminal por id: continua vivo (com o histórico) quando a tela troca de sessão. */
@@ -35,7 +36,9 @@ function ensureListener() {
 
 async function openPty(id: string, t: Entry) {
   t.alive = true;
-  await invoke("pty_open", { id, cwd: t.cwd, cols: t.term.cols, rows: t.term.rows }).catch((err) => {
+  let r;
+  try { r = remoteDe(t.cwd); } catch (err) { t.alive = false; t.term.write(`\x1b[31m${err}\x1b[0m\r\n`); return; }
+  await invoke("pty_open", { id, cwd: r.path, cols: t.term.cols, rows: t.term.rows, remote: r.remote }).catch((err) => {
     t.alive = false;
     t.term.write(`\x1b[31mNão consegui abrir o terminal: ${err}\x1b[0m\r\n`);
   });

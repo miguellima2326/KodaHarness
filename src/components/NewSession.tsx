@@ -1,13 +1,16 @@
 import { useEffect, useState } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
 import { invoke } from "@tauri-apps/api/core";
-import { FolderOpen, X, AlertCircle, GitBranchPlus } from "lucide-react";
+import { FolderOpen, X, AlertCircle, GitBranchPlus, Laptop, Server } from "lucide-react";
 import { createWorktree, git } from "../git";
 import type { EngineId } from "../types";
 import { adapterOf, ENGINE_ORDER, modelOptions, modeOptions } from "../engines";
 import { useSettings } from "../settings";
 import { EngineBadge } from "./EngineBadge";
 import { Select } from "./Select";
+import { RemoteFolderPicker } from "./RemoteFolderPicker";
+import { maquina, salvarMaquina } from "../remote";
+import { juntar, programaRemoto } from "../remote-logic";
 
 export interface NewSessionOpts { engine: EngineId; cwd: string; model: string; permissionMode: string; branch?: string }
 
@@ -19,7 +22,18 @@ export function NewSession({ home, onCreate, onClose }: {
   const settings = useSettings();
   const enabled = ENGINE_ORDER.filter((e) => settings.engines[e].enabled);
   const [engine, setEngine] = useState<EngineId>(enabled.includes(settings.defaultEngine) ? settings.defaultEngine : enabled[0] ?? "claude");
-  const [cwd, setCwd] = useState(localStorage.getItem("cockpit.lastDir") || settings.defaultDir || home);
+  const [cwdLocal, setCwdLocal] = useState(localStorage.getItem("cockpit.lastDir") || settings.defaultDir || home);
+  // Onde rodar: "local" ou o id de uma máquina cadastrada (FR-005).
+  const maquinas = settings.machines ?? [];
+  const [onde, setOnde] = useState(() => {
+    const v = localStorage.getItem("koda.onde") || "local";
+    return v === "local" || maquinas.some((m) => m.id === v) ? v : "local";
+  });
+  const m = onde === "local" ? undefined : maquina(onde);
+  const [rpath, setRpath] = useState("");
+  const [picker, setPicker] = useState(false);
+  useEffect(() => { setRpath(m ? m.lastDir || m.home || "/" : ""); }, [onde]); // eslint-disable-line react-hooks/exhaustive-deps
+  const cwd = m ? juntar(m.id, rpath || "/") : cwdLocal;
   const cfg = settings.engines[engine];
   const [model, setModel] = useState(cfg.defaultModel);
   const [mode, setMode] = useState(cfg.defaultMode);
@@ -36,7 +50,9 @@ export function NewSession({ home, onCreate, onClose }: {
   }, [cwd]);
 
   const submit = async () => {
-    localStorage.setItem("cockpit.lastDir", cwd);
+    localStorage.setItem("koda.onde", onde);
+    if (m) salvarMaquina({ ...m, lastDir: rpath });
+    else localStorage.setItem("cockpit.lastDir", cwd);
     localStorage.setItem("cockpit.worktree", wt ? "1" : "0");
     if (!(wt && isRepo)) return onCreate({ engine, cwd, model, permissionMode: mode });
     setCreating(true);
@@ -50,10 +66,18 @@ export function NewSession({ home, onCreate, onClose }: {
 
   useEffect(() => { setModel(cfg.defaultModel); setMode(cfg.defaultMode); }, [engine]);
   useEffect(() => {
-    for (const e of ENGINE_ORDER)
-      invoke<string | null>("which_program", { name: settings.engines[e].program || adapterOf(e).defaultProgram })
-        .then((p) => setFound((f) => ({ ...f, [e]: p })));
-  }, []);
+    setFound({});
+    for (const e of ENGINE_ORDER) {
+      const prog = settings.engines[e].program || adapterOf(e).defaultProgram;
+      if (m) {
+        // Na máquina remota vale o que o último teste encontrou lá (FR-013).
+        const r = programaRemoto(prog, m.bins ?? {});
+        setFound((f) => ({ ...f, [e]: r.instalado ? r.programa : null }));
+      } else {
+        invoke<string | null>("which_program", { name: prog }).then((p) => setFound((f) => ({ ...f, [e]: p })));
+      }
+    }
+  }, [onde]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     const k = (e: KeyboardEvent) => e.key === "Escape" && onClose();
     window.addEventListener("keydown", k);
@@ -61,11 +85,14 @@ export function NewSession({ home, onCreate, onClose }: {
   }, [onClose]);
 
   const pick = async () => {
-    const d = await open({ directory: true, title: "Pasta do projeto", defaultPath: cwd || undefined });
-    if (typeof d === "string") setCwd(d);
+    if (m) return setPicker(true);
+    const d = await open({ directory: true, title: "Pasta do projeto", defaultPath: cwdLocal || undefined });
+    if (typeof d === "string") setCwdLocal(d);
   };
   const missing = found[engine] === null;
-  const display = home && cwd.startsWith(home) ? "~" + cwd.slice(home.length) : cwd;
+  const base = m ? rpath : cwdLocal;
+  const casa = m ? m.home ?? "" : home;
+  const display = casa && base.startsWith(casa) ? "~" + base.slice(casa.length) : base;
 
   return (
     <div className="overlay" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
@@ -87,7 +114,17 @@ export function NewSession({ home, onCreate, onClose }: {
           ))}
         </div>
 
-        <div className="field-label">Pasta do projeto</div>
+        {maquinas.length > 0 && (
+          <>
+            <div className="field-label">Onde rodar</div>
+            <Select down wide value={onde} onChange={setOnde}
+              options={[{ id: "local", label: "Este computador", icon: Laptop },
+                ...maquinas.map((x) => ({ id: x.id, label: x.name, hint: x.target, icon: Server }))]} />
+            {m && !m.testedAt && <div className="notice error" style={{ marginTop: 8 }}><AlertCircle size={13} /> Teste esta máquina em Configurações → Máquinas antes de usar.</div>}
+          </>
+        )}
+
+        <div className="field-label">Pasta do projeto{m ? ` em ${m.name}` : ""}</div>
         <button className="path-pick" onClick={pick}>
           <FolderOpen size={15} /> <span>{display || "Escolher pasta…"}</span>
         </button>
@@ -137,6 +174,7 @@ export function NewSession({ home, onCreate, onClose }: {
           </button>
         </div>
       </div>
+      {picker && m && <RemoteFolderPicker m={m} inicio={rpath} onClose={() => setPicker(false)} onPick={(p) => { setRpath(p); setPicker(false); }} />}
     </div>
   );
 }

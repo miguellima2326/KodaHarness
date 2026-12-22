@@ -11,9 +11,20 @@ use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::{Arc, Mutex};
 use tauri::{AppHandle, Emitter, State};
 
+use crate::remote::{kill_remote_group, remote_script, ssh_command, RemoteOpts};
+use std::time::Duration;
+
 struct Live {
     child: Child,
     stdin: ChildStdin,
+    /// Sessão remota: destino ssh e o grupo de processos anunciado pela máquina (KODA_PID).
+    remote: Option<(String, Arc<Mutex<Option<u32>>>)>,
+}
+
+impl Live {
+    fn remote_pid(&self) -> Option<(String, u32)> {
+        self.remote.as_ref().and_then(|(t, p)| p.lock().unwrap().map(|pid| (t.clone(), pid)))
+    }
 }
 
 #[derive(Default, Clone)]
@@ -28,6 +39,8 @@ pub struct StartOpts {
     pub cwd: String,
     #[serde(default)]
     pub env: HashMap<String, String>,
+    #[serde(default)]
+    pub remote: Option<RemoteOpts>,
 }
 
 #[derive(Serialize, Clone)]
@@ -112,7 +125,22 @@ pub async fn run_capture(
     args: Vec<String>,
     cwd: Option<String>,
     env: Option<HashMap<String, String>>,
+    remote: Option<RemoteOpts>,
 ) -> Result<CaptureOut, String> {
+    if let Some(r) = remote {
+        // Na máquina remota: o programa é procurado lá, com o PATH capturado no teste.
+        return tauri::async_runtime::spawn_blocking(move || {
+            let script = remote_script(cwd.as_deref(), &program, &args, &env.unwrap_or_default(), r.path.as_deref(), false);
+            let out = ssh_command(&r.target, &script)?.stdin(Stdio::null()).output().map_err(|e| e.to_string())?;
+            Ok(CaptureOut {
+                code: out.status.code(),
+                stdout: String::from_utf8_lossy(&out.stdout).into_owned(),
+                stderr: String::from_utf8_lossy(&out.stderr).into_owned(),
+            })
+        })
+        .await
+        .map_err(|e| e.to_string())?;
+    }
     let bin = resolve_program(&program).ok_or(format!("`{program}` não encontrado"))?;
     tauri::async_runtime::spawn_blocking(move || {
         let mut cmd = Command::new(bin);
@@ -149,12 +177,18 @@ pub fn start_process(app: AppHandle, engines: State<Engines>, opts: StartOpts) -
     if engines.0.lock().unwrap().contains_key(&opts.local_id) {
         return Ok(());
     }
-    let bin = resolve_program(&opts.program)
-        .ok_or_else(|| format!("não encontrei o executável `{}`. Ajuste o caminho nas Configurações.", opts.program))?;
-    let mut cmd = Command::new(bin);
-    cmd.args(&opts.args)
-        .current_dir(&opts.cwd)
-        .stdin(Stdio::piped())
+    let remote_pid = Arc::new(Mutex::new(None::<u32>));
+    let mut cmd = if let Some(r) = &opts.remote {
+        let script = remote_script(Some(&opts.cwd), &opts.program, &opts.args, &opts.env, r.path.as_deref(), true);
+        ssh_command(&r.target, &script)?
+    } else {
+        let bin = resolve_program(&opts.program)
+            .ok_or_else(|| format!("não encontrei o executável `{}`. Ajuste o caminho nas Configurações.", opts.program))?;
+        let mut c = Command::new(bin);
+        c.args(&opts.args).current_dir(&opts.cwd);
+        c
+    };
+    cmd.stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
     // Se o app foi aberto de dentro de outra sessão do Claude Code, não vaza esse contexto.
@@ -163,8 +197,10 @@ pub fn start_process(app: AppHandle, engines: State<Engines>, opts: StartOpts) -
             cmd.env_remove(k);
         }
     }
-    for (k, v) in &opts.env {
-        cmd.env(k, v);
+    if opts.remote.is_none() {
+        for (k, v) in &opts.env {
+            cmd.env(k, v);
+        }
     }
     #[cfg(windows)]
     {
@@ -199,14 +235,22 @@ pub fn start_process(app: AppHandle, engines: State<Engines>, opts: StartOpts) -
         });
     }
     {
-        let (app, id) = (app.clone(), id.clone());
+        let (app, id, pid) = (app.clone(), id.clone(), remote_pid.clone());
+        let remote = opts.remote.is_some();
         std::thread::spawn(move || {
             for line in BufReader::new(stderr).lines().map_while(Result::ok) {
+                if remote {
+                    if let Some(n) = line.strip_prefix("KODA_PID ").and_then(|n| n.trim().parse::<u32>().ok()) {
+                        *pid.lock().unwrap() = Some(n);
+                        continue;
+                    }
+                }
                 emit(&app, &id, "stderr", json!(line));
             }
         });
     }
-    engines.0.lock().unwrap().insert(id, Live { child, stdin });
+    let remote = opts.remote.map(|r| (r.target, remote_pid));
+    engines.0.lock().unwrap().insert(id, Live { child, stdin, remote });
     Ok(())
 }
 
@@ -224,6 +268,10 @@ pub fn write_stdin(engines: State<Engines>, local_id: String, msg: Value) -> Res
 pub fn stop_process(engines: State<Engines>, local_id: String) -> Result<(), String> {
     let live = engines.0.lock().unwrap().remove(&local_id);
     if let Some(mut live) = live {
+        // Primeiro o grupo na máquina remota (em segundo plano), depois o ssh local.
+        if let Some((target, pid)) = live.remote_pid() {
+            std::thread::spawn(move || kill_remote_group(&target, pid, Duration::from_secs(8)));
+        }
         kill_tree(&mut live.child);
     }
     Ok(())
@@ -231,7 +279,16 @@ pub fn stop_process(engines: State<Engines>, local_id: String) -> Result<(), Str
 
 pub fn kill_all(engines: &Engines) {
     let all: Vec<Live> = engines.0.lock().unwrap().drain().map(|(_, l)| l).collect();
+    // Ao fechar o Koda: encerra os grupos remotos em paralelo, esperando no máximo ~4 s.
+    let remotes: Vec<_> = all
+        .iter()
+        .filter_map(Live::remote_pid)
+        .map(|(t, pid)| std::thread::spawn(move || kill_remote_group(&t, pid, Duration::from_secs(4))))
+        .collect();
     for mut live in all {
         kill_tree(&mut live.child);
+    }
+    for h in remotes {
+        let _ = h.join();
     }
 }

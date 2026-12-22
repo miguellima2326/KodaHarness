@@ -1,8 +1,10 @@
 import { useMemo, useState } from "react";
-import { ChevronDown, FolderOpen, Plus, RefreshCw, Search, GitBranch, Settings, Puzzle } from "lucide-react";
+import { ChevronDown, FolderOpen, Plus, RefreshCw, Search, GitBranch, Settings, Puzzle, Server } from "lucide-react";
 import type { EngineId, Session, Usage } from "../types";
 import { adapterOf, ENGINE_ORDER } from "../engines";
 import { useSettings } from "../settings";
+import { rotuloDaPasta } from "../remote";
+import { ehRemota, separar } from "../remote-logic";
 import { EngineBadge } from "./EngineBadge";
 
 function timeAgo(ms: number) {
@@ -16,6 +18,7 @@ function timeAgo(ms: number) {
 
 export function projectName(cwd: string, home: string) {
   if (!cwd) return "(sem pasta)";
+  if (ehRemota(cwd)) cwd = separar(cwd).path;
   if (cwd === home) return "~";
   return cwd.split(/[\\/]/).filter(Boolean).pop() ?? cwd;
 }
@@ -70,7 +73,7 @@ export function Sidebar({
       key={s.localId}
       className={`row ${s.localId === selected && view === "chat" ? "sel" : ""} ${s.unread ? "unread" : ""}`}
       onClick={() => onSelect(s.localId)}
-      title={`${adapterOf(s.engine).label} · ${s.cwd}`}
+      title={`${adapterOf(s.engine).label} · ${rotuloDaPasta(s.cwd) ? rotuloDaPasta(s.cwd) + ": " + separar(s.cwd).path : s.cwd}`}
     >
       <StatusDot s={s} />
       <EngineBadge engine={s.engine} size={15} />
@@ -115,6 +118,7 @@ export function Sidebar({
                 <ChevronDown size={13} className={`chev ${isCol ? "" : "open"}`} />
                 <FolderOpen size={13} />
                 <span className="group-name">{projectName(cwd, home)}</span>
+                {rotuloDaPasta(cwd) && <span className="mach-tag" title={separar(cwd).path}><Server size={10} /> {rotuloDaPasta(cwd)}</span>}
                 {branch && <span className="branch"><GitBranch size={11} />{branch}</span>}
                 <span className="count">{list.length}</span>
               </button>

@@ -9,6 +9,8 @@ use std::io::{Read, Write};
 use std::sync::{Arc, Mutex};
 use tauri::{AppHandle, Emitter, State};
 
+use crate::remote::{sh_quote, ssh_argv, RemoteOpts};
+
 struct Term {
     master: Box<dyn MasterPty + Send>,
     writer: Box<dyn Write + Send>,
@@ -34,15 +36,36 @@ fn default_shell() -> String {
 }
 
 #[tauri::command]
-pub fn pty_open(app: AppHandle, terms: State<Terms>, id: String, cwd: String, cols: u16, rows: u16) -> Result<(), String> {
+pub fn pty_open(
+    app: AppHandle,
+    terms: State<Terms>,
+    id: String,
+    cwd: String,
+    cols: u16,
+    rows: u16,
+    remote: Option<RemoteOpts>,
+) -> Result<(), String> {
     if terms.0.lock().unwrap().contains_key(&id) {
         return Ok(());
     }
     let pair = native_pty_system()
         .openpty(PtySize { rows, cols, pixel_width: 0, pixel_height: 0 })
         .map_err(|e| e.to_string())?;
-    let mut cmd = CommandBuilder::new(default_shell());
-    cmd.cwd(&cwd);
+    let mut cmd = if let Some(r) = &remote {
+        // Terminal na máquina remota, com o shell interativo da pessoa lá (research §8).
+        let script = format!("cd -- {} 2>/dev/null || cd; exec \"${{SHELL:-/bin/sh}}\" -l", sh_quote(&cwd));
+        let (bin, argv) = ssh_argv(&r.target, true, &script)?;
+        let mut c = CommandBuilder::new(bin);
+        c.args(argv);
+        if let Some(h) = dirs::home_dir() {
+            c.cwd(h);
+        }
+        c
+    } else {
+        let mut c = CommandBuilder::new(default_shell());
+        c.cwd(&cwd);
+        c
+    };
     cmd.env("TERM", "xterm-256color");
     cmd.env("COLORTERM", "truecolor");
     for k in ["CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT", "CLAUDE_CODE_SESSION_ID"] {

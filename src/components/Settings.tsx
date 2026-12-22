@@ -1,14 +1,15 @@
 import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { open } from "@tauri-apps/plugin-dialog";
-import { X, SlidersHorizontal, Bot, Palette, CheckCircle2, XCircle, RefreshCw, FolderOpen } from "lucide-react";
+import { X, SlidersHorizontal, Bot, Palette, CheckCircle2, XCircle, RefreshCw, FolderOpen, Server } from "lucide-react";
 import type { EngineId } from "../types";
 import { adapterOf, ENGINE_ORDER, modelOptions, modeOptions } from "../engines";
 import { ACCENTS, cacheModels, updateEngine, updateSettings, useSettings, type Accent } from "../settings";
 import { EngineBadge } from "./EngineBadge";
+import { MachinesSection } from "./Machines";
 import { Select } from "./Select";
 
-type Tab = "geral" | "agentes" | "aparencia";
+type Tab = "geral" | "agentes" | "maquinas" | "aparencia";
 
 function Toggle({ on, onChange }: { on: boolean; onChange: (v: boolean) => void }) {
   return <button className={`toggle ${on ? "on" : ""}`} onClick={() => onChange(!on)} role="switch" aria-checked={on}><span /></button>;
@@ -122,6 +123,7 @@ export function SettingsView({ home, onClose }: { home: string; onClose: () => v
   const tabs: { id: Tab; label: string; icon: typeof Bot }[] = [
     { id: "geral", label: "Geral", icon: SlidersHorizontal },
     { id: "agentes", label: "Agentes", icon: Bot },
+    { id: "maquinas", label: "Máquinas", icon: Server },
     { id: "aparencia", label: "Aparência", icon: Palette },
   ];
 
@@ -169,6 +171,7 @@ export function SettingsView({ home, onClose }: { home: string; onClose: () => v
               {ENGINE_ORDER.map((e) => <EngineCard key={e} id={e} />)}
             </>
           )}
+          {tab === "maquinas" && <MachinesSection />}
           {tab === "aparencia" && (
             <>
               <h2>Aparência</h2>
