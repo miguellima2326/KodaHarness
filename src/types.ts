@@ -49,6 +49,8 @@ export interface Session {
   unread: boolean;
   /** Quando o turno atual começou (para "não avisar tarefas rápidas"). */
   turnStartMs?: number;
+  /** Preparação do worktree desta sessão (specs/006). */
+  prep?: { estado: "copiando" | "rodando" | "ok" | "falhou"; comando?: string; copiados?: string[]; erro?: string; fila?: string[]; seguir?: boolean };
   dynModels?: Option[]; // opções que o motor informou ao iniciar (ACP)
   dynModes?: Option[];
   commands?: SlashCommand[];

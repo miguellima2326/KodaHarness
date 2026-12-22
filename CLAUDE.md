@@ -22,4 +22,5 @@ App desktop (Tauri 2 + React + Rust) para várias sessões de agentes de código
 - Agentes (instalar/entrar, MCP de todos, skills do agy): `src/agents.ts` + `src/agents-logic.ts` (puro, testado); tela `components/AgentsSetup.tsx`; aba MCP em `components/Extensions.tsx`; `src-tauri/src/files.rs` tira chaves de JSON (o OpenCode não tem `mcp remove`)
 - Avisos: `src/notify-logic.ts` (textos, rajadas, filtro; puro, testado) + `src/notify.ts` (envio, clique, som, número); `src-tauri/src/attention.rs` (número no ícone via D-Bus no Linux, foco)
 - Barra lateral: `src/sidebar-logic.ts` (recentes, fixados, escondidos; puro); limites: `src/usage-logic.ts` + `components/UsagePanel.tsx`, Codex lido por `src-tauri/src/usage.rs`
+- Preparar worktree (copiar `.env*`, instalar, Rodar com porta, limpar): `src/worktree-logic.ts` (puro, testado) + `src/worktree.ts`; tela `components/PrepDialog.tsx`; cópia/leitura/escrita em `src-tauri/src/files.rs` (`copy_matching`, `read_text`, `write_text`); o terminal roda comandos em segundo plano com `rodarNoTerminal`/`observar`
 - Rodar: `pnpm tauri dev`
