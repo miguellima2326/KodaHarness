@@ -2,6 +2,9 @@ import { structuredPatch } from "diff";
 import type { EngineId, FilePatch, Item, Option, Session } from "../types";
 import type { EngineSettings } from "../settings";
 
+/** Rodando no Windows? (para mostrar comandos de instalação certos) */
+export const IS_WINDOWS = typeof navigator !== "undefined" && /Windows/i.test(navigator.userAgent);
+
 export interface Effects {
   notify?: { title: string; body: string };
   usage?: { utilization?: number; resetsAt?: number };

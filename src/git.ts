@@ -17,7 +17,7 @@ export type RepoState =
 export async function repoState(cwd: string): Promise<RepoState> {
   const top = await git(cwd, ["rev-parse", "--show-toplevel"]).catch(() => null);
   if (!top || top.code !== 0) return { kind: "none" };
-  const root = top.stdout.trim();
+  const root = top.stdout.trim().replace(/\\/g, "/");
   const [st, br, num, ahead] = await Promise.all([
     git(root, ["status", "--porcelain=v1", "-uall"]),
     git(root, ["rev-parse", "--abbrev-ref", "HEAD"]),
@@ -26,12 +26,12 @@ export async function repoState(cwd: string): Promise<RepoState> {
   ]);
   const hasHead = br.code === 0 && br.stdout.trim() !== "HEAD";
   const stats = new Map<string, [number, number]>();
-  for (const l of num.stdout.split("\n")) {
+  for (const l of num.stdout.replace(/\r/g, "").split("\n")) {
     const m = l.match(/^(\d+|-)\t(\d+|-)\t(.+)$/);
     if (m) stats.set(m[3].replace(/^.*\{.* => (.*)\}.*$/, "$1"), [+m[1] || 0, +m[2] || 0]);
   }
   const files: ChangedFile[] = [];
-  for (const l of st.stdout.split("\n")) {
+  for (const l of st.stdout.replace(/\r/g, "").split("\n")) {
     if (l.length < 4) continue;
     const xy = l.slice(0, 2);
     let path = l.slice(3);
@@ -55,7 +55,7 @@ export function parseUnified(text: string, path: string): FilePatch {
   const hunks: Hunk[] = [];
   let cur: Hunk | null = null;
   let kind: FilePatch["kind"] = "update";
-  for (const l of text.replace(/\n$/, "").split("\n")) {
+  for (const l of text.replace(/\r\n/g, "\n").replace(/\n$/, "").split("\n")) {
     if (l.startsWith("new file mode") || l.startsWith("--- /dev/null")) kind = "create";
     const m = l.match(/^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/);
     if (m) {
