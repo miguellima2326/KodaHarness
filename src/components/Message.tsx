@@ -212,7 +212,16 @@ export const MessageItem = memo(function MessageItem({
 }) {
   switch (item.kind) {
     case "user":
-      return <div className="msg user"><div className="bubble">{item.text}</div></div>;
+      return (
+        <div className="msg user">
+          <div className="bubble">
+            {item.resumo ?? item.text}
+            {item.resumo && item.resumo !== item.text && (
+              <details className="user-instr"><summary>Instruções enviadas</summary><pre>{item.text}</pre></details>
+            )}
+          </div>
+        </div>
+      );
     case "text":
       return <div className="msg assistant"><Markdown text={item.text} /></div>;
     case "thinking":

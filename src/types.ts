@@ -11,7 +11,7 @@ export interface Option {
 export type EngineId = "claude" | "codex" | "agy" | "opencode";
 
 export type Item =
-  | { kind: "user"; text: string; mid?: string }
+  | { kind: "user"; text: string; mid?: string; /** Rótulo curto quando o texto é longo (passo do Spec Kit, specs/011). */ resumo?: string }
   | { kind: "text"; text: string }
   | { kind: "thinking"; text: string }
   | { kind: "compact"; text: string }

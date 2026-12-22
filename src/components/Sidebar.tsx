@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import { FilaPedidos } from "./FilaPedidos";
 import type { PedidoPendente } from "../aprovar-logic";
-import { ChevronDown, FolderOpen, Plus, RefreshCw, Search, GitBranch, Settings, Puzzle, Server, Bot, Pin, EyeOff, History, Columns3 } from "lucide-react";
+import { ChevronDown, FolderOpen, Plus, RefreshCw, Search, GitBranch, Settings, Puzzle, Server, Bot, Pin, EyeOff, History, Columns3, ListChecks } from "lucide-react";
 import type { EngineId, Session } from "../types";
 import type { Uso } from "../usage-logic";
 import { UsagePanel } from "./UsagePanel";
@@ -45,7 +45,7 @@ export function Sidebar({
   onSelect: (id: string) => void;
   onNew: () => void;
   onRefresh: () => void;
-  onView: (v: "settings" | "extensions" | "setup" | "uso") => void;
+  onView: (v: "settings" | "extensions" | "setup" | "uso" | "specs") => void;
   comparacoes: Comparacao[];
   cmpSel: string | null;
   onNewCmp: () => void;
@@ -118,6 +118,7 @@ export function Sidebar({
       <div className="side-top" data-tauri-drag-region>
         <span className="brand"><img src="/koda.svg" width={20} height={20} alt="" /> Koda</span>
         <button className="icon-btn" title="Recarregar histórico" onClick={onRefresh}><RefreshCw size={15} /></button>
+        <button className={`icon-btn ${view === "specs" ? "on" : ""}`} title="Specs: features do projeto pelo método SDD" onClick={() => onView("specs")}><ListChecks size={15} /></button>
         <button className="icon-btn" title="Nova comparação: a mesma tarefa para vários agentes (Ctrl+Shift+N)" onClick={onNewCmp}><Columns3 size={15} /></button>
         <button className="icon-btn accent" title="Nova sessão (Ctrl+N)" onClick={onNew}><Plus size={16} /></button>
       </div>
