@@ -46,7 +46,7 @@ function getTerm(id: string, cwd: string): Entry {
   if (t) return t;
   ensureListener();
   const term = new XTerm({
-    fontFamily: '"JetBrains Mono", "Fira Code", ui-monospace, monospace',
+    fontFamily: '"JetBrains Mono", "Fira Code", "Cascadia Mono", Consolas, Menlo, monospace',
     fontSize: 13,
     lineHeight: 1.2,
     cursorBlink: true,

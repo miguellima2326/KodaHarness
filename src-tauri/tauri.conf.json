@@ -28,10 +28,52 @@
     "targets": "all",
     "icon": [
       "icons/32x32.png",
+      "icons/64x64.png",
       "icons/128x128.png",
       "icons/128x128@2x.png",
+      "icons/icon.png",
       "icons/icon.icns",
       "icons/icon.ico"
-    ]
+    ],
+    "category": "DeveloperTool",
+    "shortDescription": "Sessões de agentes de código (Claude, Codex, Antigravity, OpenCode) num app leve",
+    "longDescription": "Koda é um app desktop leve para controlar várias sessões de agentes de código ao mesmo tempo: Claude Code, Codex, Antigravity e OpenCode, com diffs, terminal embutido, revisão de alterações do git e worktrees.",
+    "publisher": "Miguel",
+    "homepage": "https://github.com/miguellima2326/KodaHarness",
+    "linux": {
+      "deb": {
+        "desktopTemplate": "linux/koda.desktop",
+        "depends": [
+          "git"
+        ]
+      },
+      "rpm": {
+        "desktopTemplate": "linux/koda.desktop",
+        "depends": [
+          "git"
+        ]
+      },
+      "appimage": {
+        "bundleMediaFramework": false
+      }
+    },
+    "windows": {
+      "webviewInstallMode": {
+        "type": "downloadBootstrapper",
+        "silent": true
+      },
+      "nsis": {
+        "installMode": "currentUser",
+        "languages": [
+          "PortugueseBR",
+          "English"
+        ],
+        "displayLanguageSelector": false,
+        "installerIcon": "icons/icon.ico"
+      }
+    },
+    "macOS": {
+      "minimumSystemVersion": "11.0"
+    }
   }
 }

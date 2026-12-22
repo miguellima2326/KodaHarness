@@ -1,6 +1,6 @@
 import type { EngineId, Option, Session } from "../types";
 import { cachedModels } from "../settings";
-import type { Adapter } from "./base";
+import { IS_WINDOWS, type Adapter } from "./base";
 import { claude } from "./claude";
 import { agy } from "./agy";
 import { makeAcp } from "./acp";
@@ -9,7 +9,7 @@ export const opencode = makeAcp({
   id: "opencode", label: "OpenCode", badge: "O", color: "#f5b84a",
   blurb: "Agente aberto com vários provedores, incluindo modelos grátis do OpenCode Zen.",
   program: "opencode", args: ["acp"],
-  installHint: "curl -fsSL https://opencode.ai/install | bash",
+  installHint: IS_WINDOWS ? "npm i -g opencode-ai" : "curl -fsSL https://opencode.ai/install | bash",
 });
 
 export const codex = makeAcp({

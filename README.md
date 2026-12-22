@@ -1,26 +1,146 @@
-# KodaHarness
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/koda-logo-escuro.svg">
+    <img src="docs/koda-logo-claro.svg" alt="Koda" width="320">
+  </picture>
+</p>
 
-**Koda** é um app desktop leve (Tauri 2 + React + Rust) para controlar várias sessões de agentes de código ao mesmo tempo: Claude Code, Codex, Antigravity (agy) e OpenCode.
+<p align="center">
+  <b>Vários agentes de código, um app leve.</b><br>
+  Claude Code, Codex, Antigravity e OpenCode lado a lado: quantas sessões quiser, em paralelo.
+</p>
 
-## Funções
+<p align="center">
+  <a href="../../actions/workflows/build.yml"><img src="../../actions/workflows/build.yml/badge.svg" alt="Build"></a>
+  <img src="https://img.shields.io/badge/Windows%20%7C%20Linux%20%7C%20macOS-17181C?labelColor=B6F23C&color=17181C" alt="Plataformas">
+</p>
 
-- Várias sessões em paralelo, de agentes diferentes, agrupadas por projeto
-- Histórico das sessões do Claude Code (`~/.claude/projects`)
-- Diffs das edições no estilo do terminal (números de linha, +/−, sintaxe colorida)
-- Pedidos de permissão dentro da conversa
-- Comandos `/` de cada agente, modelos e modos de permissão
-- Plugins, marketplace e servidores MCP do Claude Code
-- Terminal embutido com abas
-- Painel de alterações do git: diff, comentários por linha enviados ao agente, commit
-- Worktree isolado por sessão (branch `koda/<nome>`)
+---
 
-## Rodar
+O **Koda** é um app desktop feito em [Tauri 2](https://tauri.app) (Rust + React) para quem usa agentes de código no terminal e quer algo mais organizado do que várias abas, sem o peso do app oficial. Ele não tem servidor nem chave de API própria: usa os CLIs que você já tem instalados e logados.
+
+## O que ele faz
+
+| | |
+|---|---|
+| **Sessões em paralelo** | Claude Code, Codex, Antigravity (agy) e OpenCode ao mesmo tempo, agrupados por projeto, com o estado de cada um (pensando, escrevendo, esperando você). |
+| **Histórico do Claude** | Abre e continua as conversas que já existem em `~/.claude/projects`. |
+| **Diffs de verdade** | Cada edição aparece como no terminal: número da linha, `−` removido, `+` adicionado e sintaxe colorida. |
+| **Permissões na conversa** | Aprovar, aprovar sempre ou negar, vendo o diff ou o comando antes. |
+| **Comandos e modelos** | Comandos `/` de cada agente com autocompletar, troca de modelo e de modo de permissão. |
+| **Plugins e MCP** | Plugins, marketplaces e servidores MCP do Claude Code numa tela só. |
+| **Terminal embutido** | Terminal com abas na pasta da sessão (<kbd>Ctrl</kbd>+<kbd>'</kbd>). |
+| **Revisão de alterações** | Arquivos alterados no git com diff, **comentários por linha que voltam para o agente** e commit (<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>G</kbd>). |
+| **Worktree por sessão** | Cada agente pode trabalhar numa cópia isolada do repositório, numa branch `koda/<nome>`. |
+
+## Instalação
+
+Baixe o instalador da sua plataforma na página de [**Releases**](../../releases). Versões de teste de cada mudança ficam em [**Actions**](../../actions/workflows/build.yml) → execução mais recente → *Artifacts*.
+
+> O Koda ainda não tem assinatura digital, então o sistema pode avisar na primeira vez que você abrir. As instruções abaixo mostram como liberar.
+
+### Windows 10 e 11
+
+1. Baixe **`Koda_x.y.z_x64-setup.exe`** (recomendado, não precisa de administrador) ou o `.msi`.
+2. Se aparecer *"O Windows protegeu o computador"*, clique em **Mais informações → Executar assim mesmo**.
+3. O instalador baixa o **WebView2** sozinho, caso o Windows ainda não tenha.
+
+Para os agentes funcionarem no Windows, instale também o [Git for Windows](https://git-scm.com/download/win) (o Claude Code usa o Git Bash) e o [Node.js LTS](https://nodejs.org) se for usar Codex ou OpenCode pelo npm.
+
+### Linux
+
+| Distribuição | Arquivo | Como instalar |
+|---|---|---|
+| Ubuntu, Debian, Mint, Pop!_OS | `.deb` | `sudo apt install ./Koda_*_amd64.deb` |
+| Fedora, openSUSE | `.rpm` | `sudo dnf install ./Koda-*.x86_64.rpm` |
+| Qualquer uma | `.AppImage` | `chmod +x Koda_*.AppImage && ./Koda_*.AppImage` |
+| Arch, Manjaro, CachyOS | código-fonte | veja [Compilar do código-fonte](#compilar-do-código-fonte) e use `./scripts/instalar-linux.sh` |
+
+### macOS 11 ou mais novo
+
+1. Baixe o `.dmg` do seu Mac: **`aarch64`** para Apple Silicon (M1 em diante) ou **`x64`** para Intel.
+2. Arraste o Koda para *Aplicativos*.
+3. Na primeira vez, clique com o botão direito no app → **Abrir**. Se o macOS disser que o app "está danificado", rode `xattr -cr /Applications/Koda.app` no Terminal.
+
+## Agentes
+
+Instale e faça login em pelo menos um. O Koda encontra os executáveis no `PATH` e nas pastas de instalação comuns; dá para apontar outro caminho em **Configurações → Agentes**.
+
+| Agente | Linux e macOS | Windows (PowerShell) | Login |
+|---|---|---|---|
+| **Claude Code** | `curl -fsSL https://claude.ai/install.sh \| bash` | `irm https://claude.ai/install.ps1 \| iex` | `claude` (assinatura Pro/Max ou API) |
+| **OpenCode** | `curl -fsSL https://opencode.ai/install \| bash` | `npm i -g opencode-ai` | `opencode auth login` (tem modelos grátis) |
+| **Codex** | `npm i -g @openai/codex @zed-industries/codex-acp` | igual | `codex login` |
+| **Antigravity** | instale o Antigravity e rode `agy install` | igual | pelo próprio Antigravity |
+
+O Codex vem desativado por padrão: ligue em **Configurações → Agentes** depois de instalar.
+
+## Compilar do código-fonte
+
+### 1. Pré-requisitos
+
+Em todas as plataformas: [Rust](https://rustup.rs) (estável), [Node.js 22](https://nodejs.org) e [pnpm 9](https://pnpm.io/installation) (`npm i -g pnpm`).
+
+**Windows:** [Visual Studio Build Tools](https://visualstudio.microsoft.com/visual-cpp-build-tools/) com a carga *Desenvolvimento para desktop com C++*. O WebView2 já vem no Windows 11 e nas versões atualizadas do 10.
+
+**macOS:** `xcode-select --install`
+
+**Linux:**
 
 ```bash
-pnpm install
-pnpm tauri dev
+# Ubuntu / Debian
+sudo apt install libwebkit2gtk-4.1-dev build-essential curl wget file libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev
+
+# Fedora
+sudo dnf install webkit2gtk4.1-devel openssl-devel curl wget file libappindicator-gtk3-devel librsvg2-devel libxdo-devel
+sudo dnf group install "c-development"
+
+# Arch / Manjaro / CachyOS
+sudo pacman -S --needed webkit2gtk-4.1 base-devel curl wget file openssl appmenu-gtk-module libappindicator-gtk3 librsvg xdotool
 ```
 
-Para gerar o instalador: `pnpm tauri build`.
+### 2. Rodar e gerar o instalador
 
-Os agentes precisam estar instalados e logados: `claude`, `agy`, `opencode` e, para o Codex, `codex-acp`.
+```bash
+git clone git@github.com:miguellima2326/KodaHarness.git
+cd KodaHarness
+pnpm install
+pnpm tauri dev      # abre o Koda em modo de desenvolvimento
+pnpm tauri build    # gera os instaladores em src-tauri/target/release/bundle/
+```
+
+### 3. Instalar no menu (Linux, sem instalador)
+
+```bash
+./scripts/instalar-linux.sh             # compila e instala em ~/.local (sem sudo)
+./scripts/instalar-linux.sh --so-icone  # só o ícone e o atalho, para usar com `pnpm tauri dev`
+./scripts/instalar-linux.sh --remover   # desinstala
+```
+
+O atalho `koda.desktop` é o que faz o KDE e o GNOME mostrarem o ícone do Koda na barra de tarefas. Sem ele aparece um ícone genérico.
+
+## Atalhos
+
+| Atalho | Ação |
+|---|---|
+| <kbd>Ctrl</kbd>+<kbd>N</kbd> | Nova sessão |
+| <kbd>Ctrl</kbd>+<kbd>,</kbd> | Configurações |
+| <kbd>Ctrl</kbd>+<kbd>'</kbd> | Mostrar ou esconder o terminal |
+| <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>G</kbd> | Painel de alterações |
+| <kbd>Ctrl</kbd>+<kbd>Enter</kbd> | Salvar comentário no diff ou fazer o commit |
+
+No macOS, use <kbd>Cmd</kbd> no lugar de <kbd>Ctrl</kbd> para Nova sessão e Configurações.
+
+## Onde ficam os dados
+
+- Histórico do Claude Code: só lido de `~/.claude/projects`, nunca alterado.
+- Sessões dos outros agentes: pasta de dados do app (`~/.local/share/dev.miguel.cockpit` no Linux, `%APPDATA%\dev.miguel.cockpit` no Windows, `~/Library/Application Support/dev.miguel.cockpit` no macOS).
+- Preferências da interface: armazenamento local do próprio app.
+
+## Desenvolvimento
+
+O projeto usa desenvolvimento guiado por especificação com o [Spec Kit](https://github.com/github/spec-kit). Os princípios estão em [`.specify/memory/constitution.md`](.specify/memory/constitution.md) e o fluxo em [`CLAUDE.md`](CLAUDE.md):
+
+- `main` é a versão estável e `devel` a de integração.
+- Todo trabalho sai de `devel` numa branch própria e volta por pull request.
+- Cada PR é compilado automaticamente em Windows, Linux e macOS.

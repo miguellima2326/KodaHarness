@@ -26,7 +26,8 @@ struct PtyData {
 
 fn default_shell() -> String {
     if cfg!(windows) {
-        std::env::var("COMSPEC").unwrap_or_else(|_| "powershell.exe".into())
+        // PowerShell 7 se existir, senão o PowerShell que vem no Windows.
+        if which::which("pwsh.exe").is_ok() { "pwsh.exe".into() } else { "powershell.exe".into() }
     } else {
         std::env::var("SHELL").unwrap_or_else(|_| "/bin/bash".into())
     }
