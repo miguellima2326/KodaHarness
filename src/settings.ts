@@ -1,0 +1,115 @@
+import { useSyncExternalStore } from "react";
+import type { EngineId } from "./types";
+
+export interface EngineSettings {
+  enabled: boolean;
+  program: string;
+  env: string; // linhas CHAVE=valor
+  defaultModel: string;
+  defaultMode: string;
+}
+
+export type Accent = "limao" | "menta" | "ambar" | "lilas";
+
+export interface Settings {
+  defaultEngine: EngineId;
+  defaultDir: string;
+  notifications: boolean;
+  showThinking: boolean;
+  accent: Accent;
+  engines: Record<EngineId, EngineSettings>;
+}
+
+const DEFAULTS: Settings = {
+  defaultEngine: "claude",
+  defaultDir: "",
+  notifications: true,
+  showThinking: true,
+  accent: "limao",
+  engines: {
+    claude: { enabled: true, program: "claude", env: "", defaultModel: "default", defaultMode: "auto" },
+    codex: { enabled: false, program: "codex-acp", env: "", defaultModel: "default", defaultMode: "default" },
+    agy: { enabled: true, program: "agy", env: "", defaultModel: "default", defaultMode: "default" },
+    opencode: { enabled: true, program: "opencode", env: "", defaultModel: "default", defaultMode: "default" },
+  },
+};
+
+const KEY = "cockpit.settings";
+
+function load(): Settings {
+  try {
+    const raw = JSON.parse(localStorage.getItem(KEY) ?? "{}");
+    const engines = { ...DEFAULTS.engines };
+    for (const k of Object.keys(engines) as EngineId[])
+      engines[k] = { ...DEFAULTS.engines[k], ...(raw.engines?.[k] ?? {}) };
+    return { ...DEFAULTS, ...raw, engines };
+  } catch {
+    return DEFAULTS;
+  }
+}
+
+let current = load();
+const subs = new Set<() => void>();
+
+export const getSettings = () => current;
+
+export function updateSettings(fn: (s: Settings) => Settings) {
+  current = fn(current);
+  localStorage.setItem(KEY, JSON.stringify(current));
+  applyAccent(current.accent);
+  subs.forEach((f) => f());
+}
+
+export function updateEngine(id: EngineId, patch: Partial<EngineSettings>) {
+  updateSettings((s) => ({ ...s, engines: { ...s.engines, [id]: { ...s.engines[id], ...patch } } }));
+}
+
+export function useSettings(): Settings {
+  return useSyncExternalStore(
+    (f) => { subs.add(f); return () => subs.delete(f); },
+    () => current,
+  );
+}
+
+export function parseEnv(text: string, home: string): Record<string, string> {
+  const env: Record<string, string> = {};
+  for (const line of text.split("\n")) {
+    const m = line.match(/^\s*([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)\s*$/);
+    if (m) env[m[1]] = m[2].replace(/^["']|["']$/g, "").replace(/^~(?=\/|$)/, home);
+  }
+  return env;
+}
+
+/* ---------- cor de destaque (sólida e fosca) ---------- */
+export const ACCENTS: Record<Accent, { label: string; a: string; a2: string; solid: string }> = {
+  limao: { label: "Limão (Koda)", a: "#b6f23c", a2: "#cdf77a", solid: "#b6f23c" },
+  menta: { label: "Menta", a: "#7fe0b8", a2: "#a8ecd0", solid: "#7fe0b8" },
+  ambar: { label: "Âmbar", a: "#f2c25c", a2: "#f6d48a", solid: "#f2c25c" },
+  lilas: { label: "Lilás", a: "#c3a6f0", a2: "#d7c4f5", solid: "#c3a6f0" },
+};
+
+export function applyAccent(id: Accent) {
+  const c = ACCENTS[id] ?? ACCENTS.limao;
+  const r = document.documentElement.style;
+  r.setProperty("--accent", c.a);
+  r.setProperty("--accent-2", c.a2);
+  r.setProperty("--grad", c.solid);
+  r.setProperty("--grad-soft", `${c.a}12`);
+}
+applyAccent(current.accent);
+
+/* ---------- cache de comandos "/" por motor ---------- */
+export function cachedCommands(engine: EngineId) {
+  try { return JSON.parse(localStorage.getItem(`cockpit.cmds.${engine}`) ?? "null"); } catch { return null; }
+}
+export function cacheCommands(engine: EngineId, list: unknown) {
+  localStorage.setItem(`cockpit.cmds.${engine}`, JSON.stringify(list));
+}
+
+/* ---------- cache de modelos descobertos ---------- */
+export function cachedModels(engine: EngineId) {
+  try { return JSON.parse(localStorage.getItem(`cockpit.models.${engine}`) ?? "null"); } catch { return null; }
+}
+export function cacheModels(engine: EngineId, list: unknown) {
+  localStorage.setItem(`cockpit.models.${engine}`, JSON.stringify(list));
+}

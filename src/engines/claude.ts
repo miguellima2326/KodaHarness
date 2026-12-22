@@ -1,0 +1,171 @@
+import { Sparkles, Gem, Scale, Zap, Hand, FilePen, Map as MapIcon, ShieldOff, Wand2 } from "lucide-react";
+import type { Item } from "../types";
+import { cacheCommands } from "../settings";
+import type { FilePatch, SlashCommand } from "../types";
+import { endTurn, textOf, type Adapter } from "./base";
+
+function toPatch(r: any): FilePatch | undefined {
+  if (!r || typeof r !== "object" || !r.filePath) return undefined;
+  if (Array.isArray(r.structuredPatch) && r.structuredPatch.length)
+    return { path: r.filePath, kind: r.type === "create" ? "create" : "update", hunks: r.structuredPatch };
+  return undefined;
+}
+
+function attachResult(items: Item[], block: any, extra?: any): Item[] {
+  const patch = toPatch(extra);
+  return items.map((it) =>
+    it.kind === "tool" && it.id === block.tool_use_id
+      ? { ...it, result: textOf(block.content), isError: !!block.is_error, ...(patch ? { patch } : {}) }
+      : it,
+  );
+}
+
+function assistantBlocks(content: any[]): Item[] {
+  const out: Item[] = [];
+  for (const b of content ?? []) {
+    if (b.type === "text" && b.text?.trim()) out.push({ kind: "text", text: b.text });
+    else if (b.type === "thinking" && b.thinking?.trim()) out.push({ kind: "thinking", text: b.thinking });
+    else if (b.type === "tool_use") out.push({ kind: "tool", id: b.id, name: b.name, input: b.input });
+  }
+  return out;
+}
+
+function isNoise(text: string) {
+  const t = text.trimStart();
+  return t.startsWith("<local-command") || t.startsWith("<command-") || t.startsWith("<system-reminder>") || t.startsWith("Caveat:");
+}
+
+/** Converte linhas do .jsonl do histórico do Claude em itens. */
+export function claudeHistoryToItems(rows: any[]): Item[] {
+  let items: Item[] = [];
+  for (const r of rows) {
+    const content = r.message?.content;
+    if (r.type === "assistant") items.push(...assistantBlocks(content));
+    else if (r.type === "user") {
+      if (r.isMeta) continue;
+      if (r.isCompactSummary) { items.push({ kind: "compact", text: textOf(content) }); continue; }
+      if (typeof content === "string") {
+        if (!isNoise(content)) items.push({ kind: "user", text: content });
+      } else if (Array.isArray(content)) {
+        for (const b of content) {
+          if (b.type === "tool_result") items = attachResult(items, b, r.toolUseResult);
+          else if (b.type === "text" && !isNoise(b.text)) items.push({ kind: "user", text: b.text });
+        }
+      }
+    }
+  }
+  return items;
+}
+
+export const claude: Adapter = {
+  id: "claude",
+  label: "Claude Code",
+  badge: "C",
+  color: "#b197fc",
+  blurb: "Usa sua assinatura do Claude (Pro/Max) pelo CLI oficial.",
+  defaultProgram: "claude",
+  installHint: "curl -fsSL https://claude.ai/install.sh | bash",
+  persist: false,
+  restartOnOptionChange: true,
+  models: [
+    { id: "default", label: "Padrão", hint: "O modelo configurado no Claude Code", icon: Sparkles },
+    { id: "opus", label: "Opus", hint: "O mais capaz; consome mais do limite", icon: Gem },
+    { id: "sonnet", label: "Sonnet", hint: "Equilíbrio entre qualidade e velocidade", icon: Scale },
+    { id: "haiku", label: "Haiku", hint: "Rápido e econômico, para tarefas simples", icon: Zap },
+  ],
+  modes: [
+    { id: "auto", label: "Auto", hint: "Claude decide o que é seguro e pede o resto", icon: Wand2 },
+    { id: "default", label: "Perguntar", hint: "Pede antes de editar ou rodar comandos", icon: Hand },
+    { id: "acceptEdits", label: "Aceitar edições", hint: "Edita arquivos sem perguntar", icon: FilePen },
+    { id: "plan", label: "Planejar", hint: "Só lê e planeja, não altera nada", icon: MapIcon },
+    { id: "bypassPermissions", label: "Sem travas", hint: "Faz tudo sem perguntar — cuidado", icon: ShieldOff, tone: "danger" },
+  ],
+
+  command(s, cfg) {
+    const args = [
+      "-p", "--input-format", "stream-json", "--output-format", "stream-json",
+      "--verbose", "--include-partial-messages", "--permission-prompt-tool", "stdio",
+    ];
+    if (s.remoteId) args.push("--resume", s.remoteId);
+    if (s.model && s.model !== "default") args.push("--model", s.model);
+    const mode = s.permissionMode === "manual" ? "default" : s.permissionMode;
+    if (mode) args.push("--permission-mode", mode);
+    return { program: cfg.program || "claude", args };
+  },
+
+  send(_s, text, ctx) {
+    ctx.write({ type: "user", message: { role: "user", content: text } });
+  },
+
+  answer(_s, item, choice, ctx) {
+    const decision: any = choice === "deny"
+      ? { behavior: "deny", message: "O usuário negou esta ação." }
+      : { behavior: "allow", updatedInput: item.input };
+    if (choice === "always" && item.raw) decision.updatedPermissions = item.raw;
+    ctx.write({
+      type: "control_response",
+      response: { subtype: "success", request_id: item.requestId, response: decision },
+    });
+  },
+
+  interrupt(_s, ctx) {
+    ctx.write({ type: "control_request", request_id: crypto.randomUUID(), request: { subtype: "interrupt" } });
+  },
+
+  onLine(s, msg, fx) {
+    switch (msg.type) {
+      case "system": {
+        if (msg.subtype === "init") {
+          const known = new Map((s.commands ?? []).map((c) => [c.name, c]));
+          const commands: SlashCommand[] = (msg.slash_commands ?? []).map((n: string) => known.get(n) ?? { name: n });
+          if (commands.length) cacheCommands("claude", commands);
+          return { ...s, remoteId: msg.session_id, commands: commands.length ? commands : s.commands };
+        }
+        if (msg.subtype === "commands_changed" && Array.isArray(msg.commands)) {
+          const commands: SlashCommand[] = msg.commands.map((c: any) => ({ name: c.name, description: c.description, hint: c.argumentHint }));
+          cacheCommands("claude", commands);
+          return { ...s, commands };
+        }
+        return s;
+      }
+      case "stream_event": {
+        const ev = msg.event;
+        if (msg.parent_tool_use_id) return s;
+        if (ev?.type === "content_block_delta" && ev.delta?.type === "text_delta")
+          return { ...s, streaming: s.streaming + ev.delta.text };
+        return s;
+      }
+      case "assistant":
+        if (msg.parent_tool_use_id) return s;
+        return { ...s, streaming: "", items: [...s.items, ...assistantBlocks(msg.message?.content)] };
+      case "user": {
+        const content = msg.message?.content;
+        if (!Array.isArray(content)) return s;
+        let items = s.items;
+        const extra = msg.tool_use_result ?? msg.toolUseResult;
+        for (const b of content) if (b.type === "tool_result") items = attachResult(items, b, extra);
+        return { ...s, items };
+      }
+      case "control_request": {
+        const r = msg.request;
+        if (r?.subtype !== "can_use_tool") return s;
+        fx.notify = { title: "Permissão pedida", body: `${s.title}: ${r.tool_name}` };
+        return {
+          ...s, status: "waiting",
+          items: [...s.items, {
+            kind: "permission", requestId: msg.request_id, toolName: r.tool_name, input: r.input,
+            canAlways: !!r.permission_suggestions?.length, raw: r.permission_suggestions,
+          }],
+        };
+      }
+      case "rate_limit_event": {
+        const w = msg.rate_limit_info?.unifiedWindows?.five_hour;
+        fx.usage = { utilization: w?.utilization, resetsAt: w?.resetsAt ?? msg.rate_limit_info?.resetsAt };
+        return s;
+      }
+      case "result":
+        return endTurn(s, fx, msg.is_error || msg.subtype?.startsWith("error") ? msg.result || `Erro: ${msg.subtype}` : undefined);
+    }
+    return s;
+  },
+};

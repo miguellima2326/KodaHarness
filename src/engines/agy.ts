@@ -1,0 +1,78 @@
+import { Sparkles, FilePen, Map as MapIcon, ShieldOff, Wand2 } from "lucide-react";
+import { endTurn, flush, type Adapter } from "./base";
+
+/** Antigravity CLI (`agy`): stream-json próprio, com eventos `step_update`. */
+export const agy: Adapter = {
+  id: "agy",
+  label: "Antigravity",
+  badge: "A",
+  color: "#7aa2ff",
+  blurb: "CLI do Google Antigravity (modelos Gemini).",
+  defaultProgram: "agy",
+  installHint: "Instale o Antigravity e rode `agy install`",
+  persist: true,
+  restartOnOptionChange: true,
+  models: [{ id: "default", label: "Padrão", hint: "O modelo configurado no agy", icon: Sparkles }],
+  modes: [
+    { id: "default", label: "Padrão", hint: "O modo configurado no agy", icon: Wand2 },
+    { id: "auto", label: "Auto", hint: "Aprova edições e comandos seguros (nem toda conta tem)", icon: Wand2 },
+    { id: "accept-edits", label: "Aceitar edições", hint: "Edita arquivos sem perguntar", icon: FilePen },
+    { id: "plan", label: "Planejar", hint: "Só lê e planeja", icon: MapIcon },
+    { id: "bypass", label: "Sem travas", hint: "Aprova tudo sem perguntar — cuidado", icon: ShieldOff, tone: "danger" },
+  ],
+
+  command(s, cfg) {
+    const args = ["--input-format", "stream-json", "--output-format", "stream-json", "-p="];
+    if (s.model && s.model !== "default") args.push("--model", s.model);
+    if (s.permissionMode === "bypass") args.push("--dangerously-skip-permissions");
+    else if (s.permissionMode && s.permissionMode !== "default") args.push("--mode", s.permissionMode);
+    if (s.remoteId) args.push("--conversation", s.remoteId);
+    return { program: cfg.program || "agy", args };
+  },
+
+  send(_s, text, ctx) {
+    ctx.write({ event: "user", message: { role: "user", content: text } });
+  },
+
+  answer() {}, // em modo print o agy não pede permissão: o modo decide
+
+  interrupt() {
+    return "kill"; // retomado depois com --conversation
+  },
+
+  onLine(s, msg, fx) {
+    switch (msg.event) {
+      case "init":
+        return { ...s, remoteId: msg.conversation_id ?? s.remoteId };
+      case "step_update": {
+        const u = msg.step_update ?? {};
+        const id = `agy-${u.step_index}`;
+        if (u.step_type === "agent_response") {
+          const next = u.text_delta ? { ...s, streaming: s.streaming + u.text_delta } : s;
+          return u.state === "DONE" ? flush(next) : next;
+        }
+        if (u.step_type === "tool") {
+          const failed = /ERROR|FAIL|CANCEL/.test(u.state ?? "");
+          const exists = s.items.some((i) => i.kind === "tool" && i.id === id);
+          const base = flush(s);
+          if (!exists)
+            return { ...base, items: [...base.items, { kind: "tool", id, name: u.tool_name ?? "ferramenta", input: u.tool_info?.parameters ?? {}, ...(u.state === "DONE" || failed ? { result: u.error ?? "", isError: failed } : {}) }] };
+          if (u.state === "DONE" || failed)
+            return { ...base, items: base.items.map((i) => (i.kind === "tool" && i.id === id ? { ...i, result: u.output ?? u.error ?? "", isError: failed } : i)) };
+          return base;
+        }
+        return s;
+      }
+      case "result": {
+        const r = msg.result ?? {};
+        const ok = r.status === "SUCCESS";
+        let next = s;
+        // Se nada veio em streaming, usa a resposta final.
+        if (!s.streaming && r.response && !s.items.some((i, k) => k === s.items.length - 1 && i.kind === "text"))
+          next = { ...s, streaming: r.response };
+        return { ...endTurn(next, fx, ok ? undefined : r.error || `agy: ${r.status}`), remoteId: r.conversation_id ?? s.remoteId };
+      }
+    }
+    return s;
+  },
+};

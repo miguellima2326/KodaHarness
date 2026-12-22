@@ -1,0 +1,89 @@
+import type { ComponentType } from "react";
+
+export interface Option {
+  id: string;
+  label: string;
+  hint?: string;
+  icon?: ComponentType<{ size?: number }>;
+  tone?: "danger";
+}
+
+export type EngineId = "claude" | "codex" | "agy" | "opencode";
+
+export type Item =
+  | { kind: "user"; text: string; mid?: string }
+  | { kind: "text"; text: string }
+  | { kind: "thinking"; text: string }
+  | { kind: "compact"; text: string }
+  | { kind: "tool"; id: string; name: string; input: any; result?: string; isError?: boolean; patch?: FilePatch }
+  | { kind: "notice"; text: string; tone: "info" | "error" }
+  | {
+      kind: "permission";
+      requestId: string;
+      toolName: string;
+      input: any;
+      canAlways: boolean;
+      raw?: any; // dados do protocolo para responder (sugestões / opções)
+      resolved?: "allow" | "always" | "deny";
+    };
+
+export type Status = "idle" | "running" | "waiting";
+
+export interface Session {
+  localId: string;
+  engine: EngineId;
+  remoteId?: string; // id da sessão no próprio motor (para retomar)
+  path?: string; // .jsonl do Claude
+  cwd: string;
+  title: string;
+  branch?: string | null;
+  updatedMs: number;
+  items: Item[];
+  streaming: string;
+  thinkBuf: string;
+  status: Status;
+  live: boolean;
+  loaded: boolean;
+  model: string;
+  permissionMode: string;
+  unread: boolean;
+  dynModels?: Option[]; // opções que o motor informou ao iniciar (ACP)
+  dynModes?: Option[];
+  commands?: SlashCommand[];
+}
+
+export interface SlashCommand {
+  name: string;
+  description?: string;
+  hint?: string;
+}
+
+export interface SessionMeta {
+  id: string;
+  engine: string;
+  path: string;
+  cwd: string;
+  title: string;
+  branch: string | null;
+  updatedMs: number;
+  sizeBytes: number;
+}
+
+export interface Usage {
+  utilization?: number; // 0..1, janela de 5h
+  resetsAt?: number; // epoch s
+}
+
+export interface Hunk {
+  oldStart: number;
+  oldLines: number;
+  newStart: number;
+  newLines: number;
+  lines: string[]; // cada linha começa com " ", "+" ou "-"
+}
+
+export interface FilePatch {
+  path: string;
+  kind: "create" | "update";
+  hunks: Hunk[];
+}

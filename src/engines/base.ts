@@ -1,0 +1,84 @@
+import { structuredPatch } from "diff";
+import type { EngineId, FilePatch, Item, Option, Session } from "../types";
+import type { EngineSettings } from "../settings";
+
+export interface Effects {
+  notify?: { title: string; body: string };
+  usage?: { utilization?: number; resetsAt?: number };
+  turnEnded?: boolean;
+}
+
+export interface Ctx {
+  write: (msg: unknown) => Promise<void>;
+  /** Atualiza a sessão fora do fluxo de uma linha (ex.: depois de uma resposta assíncrona). */
+  patch: (fn: (s: Session) => Session) => void;
+}
+
+export interface Adapter {
+  id: EngineId;
+  label: string;
+  badge: string; // letra do selo
+  color: string;
+  blurb: string;
+  defaultProgram: string;
+  installHint: string;
+  /** O motor tem histórico próprio lido pelo app (Claude) ou guardamos nós. */
+  persist: boolean;
+  /** Trocar modelo/modo exige reiniciar o processo. */
+  restartOnOptionChange: boolean;
+  models: Option[];
+  modes: Option[];
+  command(s: Session, cfg: EngineSettings): { program: string; args: string[] };
+  onStarted?(s: Session, ctx: Ctx): void;
+  send(s: Session, text: string, ctx: Ctx): void;
+  answer(s: Session, item: Extract<Item, { kind: "permission" }>, choice: "allow" | "always" | "deny", ctx: Ctx): void;
+  /** Devolve "kill" se o motor não sabe interromper e o processo deve ser encerrado. */
+  interrupt(s: Session, ctx: Ctx): "kill" | void;
+  setOption?(s: Session, key: "model" | "permissionMode", value: string, ctx: Ctx): void;
+  onLine(s: Session, msg: any, fx: Effects, ctx: Ctx): Session;
+  onExit?(s: Session): void;
+}
+
+/* ---------- utilidades comuns aos adaptadores ---------- */
+
+/** Move texto e raciocínio em andamento para itens definitivos. */
+export function flush(s: Session): Session {
+  if (!s.streaming && !s.thinkBuf) return s;
+  const items = [...s.items];
+  if (s.thinkBuf.trim()) items.push({ kind: "thinking", text: s.thinkBuf });
+  if (s.streaming.trim()) items.push({ kind: "text", text: s.streaming });
+  return { ...s, items, streaming: "", thinkBuf: "" };
+}
+
+export function endTurn(s: Session, fx: Effects, error?: string): Session {
+  const f = flush(s);
+  fx.notify = { title: error ? "Terminou com erro" : "Pronto", body: s.title };
+  fx.turnEnded = true;
+  return {
+    ...f,
+    status: "idle",
+    updatedMs: Date.now(),
+    items: error ? [...f.items, { kind: "notice", tone: "error", text: error }] : f.items,
+  };
+}
+
+export function textOf(content: any): string {
+  if (content == null) return "";
+  if (typeof content === "string") return content;
+  if (Array.isArray(content)) return content.map(textOf).filter(Boolean).join("\n");
+  if (content.type === "text") return content.text ?? "";
+  if (content.type === "content") return textOf(content.content);
+  if (content.type === "diff") return `editou ${content.path ?? ""}`;
+  if (content.type === "image") return "[imagem]";
+  return "";
+}
+
+/** Calcula um patch quando o motor só informa o texto antes/depois. */
+export function makePatch(path: string, oldText: string | null, newText: string): FilePatch {
+  const p = structuredPatch(path, path, oldText ?? "", newText, "", "", { context: 3 });
+  return {
+    path,
+    kind: oldText == null || oldText === "" ? "create" : "update",
+    hunks: p.hunks.map((h) => ({ ...h, lines: h.lines.filter((l) => !l.startsWith("\\")) })),
+  };
+}

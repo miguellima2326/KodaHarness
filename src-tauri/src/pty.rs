@@ -1,0 +1,128 @@
+//! Terminais embutidos: um PTY por id, com o shell do usuário na pasta da sessão.
+//! A saída vai para a interface pelo evento `pty-data` (bytes em base64).
+
+use base64::{engine::general_purpose::STANDARD, Engine as _};
+use portable_pty::{native_pty_system, CommandBuilder, MasterPty, PtySize};
+use serde::Serialize;
+use std::collections::HashMap;
+use std::io::{Read, Write};
+use std::sync::{Arc, Mutex};
+use tauri::{AppHandle, Emitter, State};
+
+struct Term {
+    master: Box<dyn MasterPty + Send>,
+    writer: Box<dyn Write + Send>,
+    child: Box<dyn portable_pty::Child + Send + Sync>,
+}
+
+#[derive(Default, Clone)]
+pub struct Terms(Arc<Mutex<HashMap<String, Term>>>);
+
+#[derive(Serialize, Clone)]
+struct PtyData {
+    id: String,
+    data: String, // base64
+}
+
+fn default_shell() -> String {
+    if cfg!(windows) {
+        std::env::var("COMSPEC").unwrap_or_else(|_| "powershell.exe".into())
+    } else {
+        std::env::var("SHELL").unwrap_or_else(|_| "/bin/bash".into())
+    }
+}
+
+#[tauri::command]
+pub fn pty_open(app: AppHandle, terms: State<Terms>, id: String, cwd: String, cols: u16, rows: u16) -> Result<(), String> {
+    if terms.0.lock().unwrap().contains_key(&id) {
+        return Ok(());
+    }
+    let pair = native_pty_system()
+        .openpty(PtySize { rows, cols, pixel_width: 0, pixel_height: 0 })
+        .map_err(|e| e.to_string())?;
+    let mut cmd = CommandBuilder::new(default_shell());
+    cmd.cwd(&cwd);
+    cmd.env("TERM", "xterm-256color");
+    cmd.env("COLORTERM", "truecolor");
+    for k in ["CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT", "CLAUDE_CODE_SESSION_ID"] {
+        cmd.env_remove(k);
+    }
+    let child = pair.slave.spawn_command(cmd).map_err(|e| e.to_string())?;
+    drop(pair.slave);
+    let mut reader = pair.master.try_clone_reader().map_err(|e| e.to_string())?;
+    let writer = pair.master.take_writer().map_err(|e| e.to_string())?;
+
+    {
+        let (app, id, terms) = (app.clone(), id.clone(), terms.inner().clone());
+        std::thread::spawn(move || {
+            let mut buf = [0u8; 16 * 1024];
+            loop {
+                match reader.read(&mut buf) {
+                    Ok(0) | Err(_) => break,
+                    Ok(n) => {
+                        let _ = app.emit("pty-data", PtyData { id: id.clone(), data: STANDARD.encode(&buf[..n]) });
+                    }
+                }
+            }
+            terms.0.lock().unwrap().remove(&id);
+            let _ = app.emit("pty-exit", id);
+        });
+    }
+    terms.0.lock().unwrap().insert(id, Term { master: pair.master, writer, child });
+    Ok(())
+}
+
+#[tauri::command]
+pub fn pty_write(terms: State<Terms>, id: String, data: String) -> Result<(), String> {
+    let mut map = terms.0.lock().unwrap();
+    let t = map.get_mut(&id).ok_or("terminal fechado")?;
+    t.writer.write_all(data.as_bytes()).map_err(|e| e.to_string())?;
+    t.writer.flush().map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn pty_resize(terms: State<Terms>, id: String, cols: u16, rows: u16) -> Result<(), String> {
+    let map = terms.0.lock().unwrap();
+    if let Some(t) = map.get(&id) {
+        t.master
+            .resize(PtySize { rows, cols, pixel_width: 0, pixel_height: 0 })
+            .map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub fn pty_close(terms: State<Terms>, id: String) -> Result<(), String> {
+    if let Some(mut t) = terms.0.lock().unwrap().remove(&id) {
+        let _ = t.child.kill();
+    }
+    Ok(())
+}
+
+pub fn kill_all(terms: &Terms) {
+    for (_, mut t) in terms.0.lock().unwrap().drain() {
+        let _ = t.child.kill();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn shell_roda_comando() {
+        let pair = native_pty_system().openpty(PtySize { rows: 24, cols: 80, pixel_width: 0, pixel_height: 0 }).unwrap();
+        let mut cmd = CommandBuilder::new(default_shell());
+        cmd.cwd("/tmp");
+        let mut child = pair.slave.spawn_command(cmd).unwrap();
+        drop(pair.slave);
+        let mut r = pair.master.try_clone_reader().unwrap();
+        let mut w = pair.master.take_writer().unwrap();
+        w.write_all(b"echo koda-$((40+2)); pwd; exit\r").unwrap();
+        let mut out = Vec::new();
+        let _ = r.read_to_end(&mut out);
+        let _ = child.wait();
+        let s = String::from_utf8_lossy(&out);
+        assert!(s.contains("koda-42"), "saída: {s}");
+        assert!(s.contains("/tmp"), "saída: {s}");
+    }
+}

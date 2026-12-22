@@ -1,0 +1,116 @@
+import { useEffect, useRef } from "react";
+import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
+import { Terminal as XTerm } from "@xterm/xterm";
+import { FitAddon } from "@xterm/addon-fit";
+import "@xterm/xterm/css/xterm.css";
+
+/** Um terminal por id: continua vivo (com o histórico) quando a tela troca de sessão. */
+type Entry = { term: XTerm; fit: FitAddon; el: HTMLDivElement; alive: boolean; started: boolean; cwd: string };
+const terms = new Map<string, Entry>();
+let listening = false;
+
+function css(name: string, fallback: string) {
+  return getComputedStyle(document.documentElement).getPropertyValue(name).trim() || fallback;
+}
+
+function decode(b64: string) {
+  const bin = atob(b64);
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+}
+
+function ensureListener() {
+  if (listening) return;
+  listening = true;
+  listen<{ id: string; data: string }>("pty-data", (e) => terms.get(e.payload.id)?.term.write(decode(e.payload.data)));
+  listen<string>("pty-exit", (e) => {
+    const t = terms.get(e.payload);
+    if (!t) return;
+    t.alive = false;
+    t.term.write("\r\n\x1b[2m[terminal encerrado — tecle Enter para abrir de novo]\x1b[0m\r\n");
+  });
+}
+
+async function openPty(id: string, t: Entry) {
+  t.alive = true;
+  await invoke("pty_open", { id, cwd: t.cwd, cols: t.term.cols, rows: t.term.rows }).catch((err) => {
+    t.alive = false;
+    t.term.write(`\x1b[31mNão consegui abrir o terminal: ${err}\x1b[0m\r\n`);
+  });
+}
+
+function getTerm(id: string, cwd: string): Entry {
+  let t = terms.get(id);
+  if (t) return t;
+  ensureListener();
+  const term = new XTerm({
+    fontFamily: '"JetBrains Mono", "Fira Code", ui-monospace, monospace',
+    fontSize: 13,
+    lineHeight: 1.2,
+    cursorBlink: true,
+    allowProposedApi: true,
+    scrollback: 5000,
+    theme: {
+      background: css("--panel", "#17181c"),
+      foreground: css("--text", "#ececee"),
+      cursor: css("--accent", "#b6f23c"),
+      cursorAccent: "#17181c",
+      selectionBackground: "#b6f23c33",
+      black: "#26282e", brightBlack: "#676973",
+      red: "#f0707f", brightRed: "#f48e99",
+      green: "#8fd16a", brightGreen: "#b6f23c",
+      yellow: "#f2c25c", brightYellow: "#f6d48a",
+      blue: "#8ab4f0", brightBlue: "#a9c8f5",
+      magenta: "#c3a6f0", brightMagenta: "#d7c4f5",
+      cyan: "#7fd4d0", brightCyan: "#a6e3e0",
+      white: "#d9dade", brightWhite: "#ffffff",
+    },
+  });
+  const fit = new FitAddon();
+  term.loadAddon(fit);
+  const el = document.createElement("div");
+  el.className = "term-host";
+  term.open(el);
+  const entry: Entry = { term, fit, el, alive: false, started: false, cwd };
+  term.onData((data) => {
+    if (!entry.alive) {
+      if (data === "\r") { term.clear(); openPty(id, entry); }
+      return;
+    }
+    invoke("pty_write", { id, data }).catch(() => {});
+  });
+  term.onResize(({ cols, rows }) => { if (entry.alive) invoke("pty_resize", { id, cols, rows }).catch(() => {}); });
+  terms.set(id, entry);
+  return entry;
+}
+
+export function closeTerminal(id: string) {
+  const t = terms.get(id);
+  if (!t) return;
+  invoke("pty_close", { id }).catch(() => {});
+  t.term.dispose();
+  terms.delete(id);
+}
+
+export function TerminalPane({ id, cwd, focus }: { id: string; cwd: string; focus?: boolean }) {
+  const box = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const host = box.current!;
+    const t = getTerm(id, cwd);
+    host.appendChild(t.el);
+    const doFit = () => { try { t.fit.fit(); } catch { /* ainda sem tamanho */ } };
+    requestAnimationFrame(() => {
+      doFit();
+      if (!t.started) { t.started = true; openPty(id, t); }
+      if (focus) t.term.focus();
+    });
+    const ro = new ResizeObserver(doFit);
+    ro.observe(host);
+    return () => { ro.disconnect(); if (t.el.parentElement === host) host.removeChild(t.el); };
+  }, [id, cwd, focus]);
+
+  return <div className="term-box" ref={box} />;
+}

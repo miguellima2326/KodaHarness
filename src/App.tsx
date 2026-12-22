@@ -1,0 +1,443 @@
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
+import { isPermissionGranted, requestPermission, sendNotification } from "@tauri-apps/plugin-notification";
+import { Power, FolderOpen, GitBranch, Plus, SquareTerminal, GitCompareArrows, X } from "lucide-react";
+import { TerminalPane, closeTerminal } from "./components/Terminal";
+import { ChangesPanel } from "./components/Changes";
+import { Sidebar, projectName } from "./components/Sidebar";
+import { MessageItem, Markdown } from "./components/Message";
+import { Composer } from "./components/Composer";
+import { NewSession, type NewSessionOpts } from "./components/NewSession";
+import { SettingsView } from "./components/Settings";
+import { ExtensionsView } from "./components/Extensions";
+import { EngineBadge } from "./components/EngineBadge";
+import { KodaFace, KODA_LABEL, type KodaEstado } from "./components/KodaFace";
+import { adapterOf } from "./engines";
+import { claudeHistoryToItems } from "./engines/claude";
+import type { Ctx, Effects } from "./engines/base";
+import { getSettings, parseEnv, useSettings } from "./settings";
+import type { Item, Session, SessionMeta, Usage } from "./types";
+import "./App.css";
+
+type View = "chat" | "settings" | "extensions";
+
+/** Estado do rosto do Koda para uma sessão. */
+function kodaEstado(s: Session): KodaEstado {
+  if (s.status === "running") return s.streaming ? "escrevendo" : "pensando";
+  if (s.status === "waiting") return "parado";
+  const last = s.items[s.items.length - 1];
+  if (last?.kind === "notice" && last.tone === "error") return "erro";
+  return s.live ? "pronto" : "parado";
+}
+
+function fromMeta(m: SessionMeta): Session {
+  const cfg = getSettings().engines.claude;
+  return {
+    localId: m.id, engine: "claude", remoteId: m.id, path: m.path, cwd: m.cwd, title: m.title, branch: m.branch,
+    updatedMs: m.updatedMs, items: [], streaming: "", thinkBuf: "", status: "idle", live: false, loaded: false,
+    model: cfg.defaultModel, permissionMode: cfg.defaultMode, unread: false,
+  };
+}
+
+/** O que gravamos em disco para motores sem histórico legível. */
+function toStored(s: Session) {
+  const { streaming, thinkBuf, live, status, unread, dynModels, dynModes, ...rest } = s;
+  void streaming; void thinkBuf; void live; void status; void unread; void dynModels; void dynModes;
+  return rest;
+}
+
+export default function App() {
+  const settings = useSettings();
+  const [sessions, setSessions] = useState<Session[]>([]);
+  const store = useRef(new Map<string, Session>());
+  const stderr = useRef(new Map<string, string[]>());
+  const [selected, setSelected] = useState<string>();
+  const selectedRef = useRef<string | undefined>(undefined);
+  selectedRef.current = selected;
+  const [view, setView] = useState<View>("chat");
+  const [showNew, setShowNew] = useState(false);
+  const [home, setHome] = useState("");
+  const homeRef = useRef("");
+  const [usage, setUsage] = useState<Usage>({});
+
+  const commit = useCallback(() => {
+    setSessions([...store.current.values()].sort((a, b) => b.updatedMs - a.updatedMs));
+  }, []);
+
+  const patch = useCallback((id: string, fn: (s: Session) => Session) => {
+    const s = store.current.get(id);
+    if (!s) return;
+    store.current.set(id, fn(s));
+    commit();
+  }, [commit]);
+
+  const save = useCallback((id: string) => {
+    const s = store.current.get(id);
+    if (!s || !adapterOf(s.engine).persist || !s.items.length) return;
+    invoke("save_app_session", { id, data: toStored(s) }).catch(() => {});
+  }, []);
+
+  const ctxFor = useCallback((id: string): Ctx => ({
+    write: (msg) => invoke("write_stdin", { localId: id, msg }),
+    patch: (fn) => patch(id, fn),
+  }), [patch]);
+
+  const notify = useCallback(async (id: string, title: string, body: string) => {
+    if (!getSettings().notifications) return;
+    if (!document.hidden && selectedRef.current === id) return;
+    let ok = await isPermissionGranted();
+    if (!ok) ok = (await requestPermission()) === "granted";
+    if (ok) sendNotification({ title, body });
+  }, []);
+
+  const refresh = useCallback(async () => {
+    const metas = await invoke<SessionMeta[]>("list_sessions");
+    const byRemote = new Map([...store.current.values()].filter((s) => s.remoteId).map((s) => [s.remoteId!, s]));
+    for (const m of metas) {
+      const twin = byRemote.get(m.id);
+      if (twin && twin.localId !== m.id) {
+        // Sessão criada pelo app: só aprende onde está o histórico.
+        store.current.set(twin.localId, { ...twin, path: m.path, branch: m.branch });
+        continue;
+      }
+      const cur = store.current.get(m.id);
+      if (!cur) store.current.set(m.id, fromMeta(m));
+      else if (!cur.live) store.current.set(m.id, { ...cur, title: m.title, updatedMs: Math.max(cur.updatedMs, m.updatedMs), path: m.path });
+    }
+    commit();
+  }, [commit]);
+
+  const loadStored = useCallback(async () => {
+    const list = await invoke<any[]>("list_app_sessions").catch(() => []);
+    for (const d of list) {
+      if (!d?.localId || typeof d.cwd !== "string" || !Array.isArray(d.items) || store.current.has(d.localId)) continue;
+      store.current.set(d.localId, { streaming: "", thinkBuf: "", status: "idle", live: false, unread: false, engine: "claude", ...d, loaded: true });
+    }
+    commit();
+  }, [commit]);
+
+  // Eventos dos processos.
+  useEffect(() => {
+    invoke<string>("home_dir").then((h) => { setHome(h); homeRef.current = h; });
+    refresh();
+    loadStored();
+    const un = listen<{ localId: string; kind: string; data: any }>("engine-event", ({ payload }) => {
+      const { localId, kind, data } = payload;
+      const s = store.current.get(localId);
+      if (!s) return;
+      const adapter = adapterOf(s.engine);
+      if (kind === "stderr") {
+        const buf = stderr.current.get(localId) ?? [];
+        buf.push(String(data));
+        stderr.current.set(localId, buf.slice(-20));
+        return;
+      }
+      if (kind === "exit") {
+        adapter.onExit?.(s);
+        const errs = stderr.current.get(localId) ?? [];
+        stderr.current.delete(localId);
+        const crashed = data.code !== 0 && data.code != null;
+        patch(localId, (x) => ({
+          ...x, live: false, status: "idle", streaming: "", thinkBuf: "",
+          items: crashed || (x.status !== "idle" && errs.length)
+            ? [...x.items, { kind: "notice", tone: "error", text: `${adapter.label} encerrou${data.code != null ? ` (código ${data.code})` : ""}${errs.length ? ":\n" + errs.slice(-8).join("\n") : ""}` }]
+            : x.items,
+        }));
+        save(localId);
+        return;
+      }
+      const fx: Effects = {};
+      patch(localId, (x) => {
+        const next = adapter.onLine(x, data, fx, ctxFor(localId));
+        return fx.turnEnded && selectedRef.current !== localId ? { ...next, unread: true } : next;
+      });
+      if (fx.usage) setUsage(fx.usage);
+      if (fx.notify) notify(localId, fx.notify.title, fx.notify.body);
+      if (fx.turnEnded) save(localId);
+    });
+    return () => { un.then((f) => f()); };
+  }, [refresh, loadStored, patch, notify, ctxFor, save]);
+
+  // Atalhos globais.
+  useEffect(() => {
+    const k = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "n") { e.preventDefault(); setShowNew(true); }
+      if ((e.ctrlKey || e.metaKey) && e.key === ",") { e.preventDefault(); setView("settings"); }
+    };
+    window.addEventListener("keydown", k);
+    return () => window.removeEventListener("keydown", k);
+  }, []);
+
+  const select = useCallback(async (id: string) => {
+    setSelected(id);
+    setView("chat");
+    const s = store.current.get(id);
+    if (!s) return;
+    if (s.unread) patch(id, (x) => ({ ...x, unread: false }));
+    if (!s.loaded && s.path) {
+      try {
+        const rows = await invoke<any[]>("load_session", { path: s.path });
+        patch(id, (x) => ({ ...x, loaded: true, items: claudeHistoryToItems(rows) }));
+      } catch (e) {
+        patch(id, (x) => ({ ...x, loaded: true, items: [{ kind: "notice", tone: "error", text: String(e) }] }));
+      }
+    }
+  }, [patch]);
+
+  const create = useCallback((o: NewSessionOpts) => {
+    const id = crypto.randomUUID();
+    store.current.set(id, {
+      localId: id, engine: o.engine, cwd: o.cwd, branch: o.branch, title: "Nova sessão", updatedMs: Date.now(), items: [],
+      streaming: "", thinkBuf: "", status: "idle", live: false, loaded: true,
+      model: o.model, permissionMode: o.permissionMode, unread: false,
+    });
+    commit();
+    setShowNew(false);
+    setSelected(id);
+    setView("chat");
+  }, [commit]);
+
+  const start = useCallback(async (id: string) => {
+    const s = store.current.get(id)!;
+    const adapter = adapterOf(s.engine);
+    const cfg = getSettings().engines[s.engine];
+    const { program, args } = adapter.command(s, cfg);
+    await invoke("start_process", {
+      opts: { localId: id, program, args, cwd: s.cwd, env: parseEnv(cfg.env, homeRef.current) },
+    });
+    patch(id, (x) => ({ ...x, live: true }));
+    adapter.onStarted?.(store.current.get(id)!, ctxFor(id));
+  }, [patch, ctxFor]);
+
+  const send = useCallback(async (id: string, text: string) => {
+    patch(id, (x) => ({
+      ...x, status: "running", updatedMs: Date.now(),
+      title: x.title === "Nova sessão" ? text.slice(0, 60) : x.title,
+      items: [...x.items, { kind: "user", text }],
+    }));
+    try {
+      if (!store.current.get(id)!.live) await start(id);
+      const s = store.current.get(id)!;
+      adapterOf(s.engine).send(s, text, ctxFor(id));
+      save(id);
+    } catch (e) {
+      patch(id, (x) => ({ ...x, status: "idle", items: [...x.items, { kind: "notice", tone: "error", text: String(e) }] }));
+    }
+  }, [patch, start, ctxFor, save]);
+
+  const answer = useCallback((id: string, requestId: string, choice: "allow" | "always" | "deny") => {
+    const s = store.current.get(id);
+    const item = s?.items.find((i) => i.kind === "permission" && i.requestId === requestId);
+    if (!s || !item || item.kind !== "permission" || item.resolved) return;
+    patch(id, (x) => ({
+      ...x,
+      status: x.items.some((i) => i.kind === "permission" && !i.resolved && i.requestId !== requestId) ? "waiting" : "running",
+      items: x.items.map((i) => (i.kind === "permission" && i.requestId === requestId ? { ...i, resolved: choice } : i)),
+    }));
+    try {
+      adapterOf(s.engine).answer(s, item, choice, ctxFor(id));
+    } catch (e) {
+      patch(id, (x) => ({ ...x, items: [...x.items, { kind: "notice", tone: "error", text: String(e) }] }));
+    }
+  }, [patch, ctxFor]);
+
+  const interrupt = useCallback((id: string) => {
+    const s = store.current.get(id);
+    if (!s?.live) return;
+    if (adapterOf(s.engine).interrupt(s, ctxFor(id)) === "kill") invoke("stop_process", { localId: id });
+  }, [ctxFor]);
+
+  const setOption = useCallback((id: string, key: "model" | "permissionMode", value: string) => {
+    patch(id, (x) => ({ ...x, [key]: value }));
+    const s = store.current.get(id)!;
+    const adapter = adapterOf(s.engine);
+    if (s.live) {
+      if (adapter.restartOnOptionChange) {
+        // Reinicia na próxima mensagem, retomando a mesma conversa.
+        if (s.status === "idle") invoke("stop_process", { localId: id });
+      } else adapter.setOption?.(s, key, value, ctxFor(id));
+    }
+    save(id);
+  }, [patch, ctxFor, save]);
+
+  const current = sessions.find((s) => s.localId === selected);
+
+  return (
+    <div className="app">
+      <Sidebar
+        sessions={sessions} selected={selected} home={home} usage={usage} view={view}
+        onSelect={select} onNew={() => setShowNew(true)} onRefresh={() => { refresh(); loadStored(); }}
+        onView={(v) => setView(view === v ? "chat" : v)}
+      />
+      <main className="main">
+        {view === "settings" ? (
+          <SettingsView home={home} onClose={() => setView("chat")} />
+        ) : view === "extensions" ? (
+          <ExtensionsView home={home} onClose={() => setView("chat")} />
+        ) : current ? (
+          <Chat
+            key={current.localId} s={current} home={home} showThinking={settings.showThinking}
+            onSend={(t) => send(current.localId, t)}
+            onAnswer={(r, c) => answer(current.localId, r, c)}
+            onInterrupt={() => interrupt(current.localId)}
+            onStop={() => invoke("stop_process", { localId: current.localId })}
+            onOption={(k, v) => setOption(current.localId, k, v)}
+          />
+        ) : (
+          <div className="empty">
+            <KodaFace estado="pronto" size={72} />
+            <h2>Escolha uma sessão ou crie uma nova</h2>
+            <p>Claude, Codex, Antigravity e OpenCode no mesmo lugar, quantas sessões quiser em paralelo.</p>
+            <button className="btn primary" onClick={() => setShowNew(true)}><Plus size={15} /> Nova sessão</button>
+            <span className="kbd-hint"><kbd>Ctrl</kbd>+<kbd>N</kbd> nova sessão · <kbd>Ctrl</kbd>+<kbd>,</kbd> configurações</span>
+          </div>
+        )}
+      </main>
+      {showNew && <NewSession home={home} onCreate={create} onClose={() => setShowNew(false)} />}
+    </div>
+  );
+}
+
+/** Abas de terminal por sessão (sobrevivem à troca de sessão). */
+const termTabs = new Map<string, string[]>();
+function usePref(key: string, init: string): [string, (v: string) => void] {
+  const [v, setV] = useState(() => localStorage.getItem(key) ?? init);
+  return [v, (n: string) => { localStorage.setItem(key, n); setV(n); }];
+}
+
+function Chat({
+  s, home, showThinking, onSend, onAnswer, onInterrupt, onStop, onOption,
+}: {
+  s: Session;
+  home: string;
+  showThinking: boolean;
+  onSend: (t: string) => void;
+  onAnswer: (requestId: string, c: "allow" | "always" | "deny") => void;
+  onInterrupt: () => void;
+  onStop: () => void;
+  onOption: (k: "model" | "permissionMode", v: string) => void;
+}) {
+  const scroller = useRef<HTMLDivElement>(null);
+  const stick = useRef(true);
+
+  useLayoutEffect(() => {
+    const el = scroller.current;
+    if (el && stick.current) el.scrollTop = el.scrollHeight;
+  }, [s.items, s.streaming, s.thinkBuf]);
+
+  const items: Item[] = showThinking ? s.items : s.items.filter((i) => i.kind !== "thinking");
+
+  const [showTerm, setShowTerm] = usePref("koda.showTerm", "0");
+  const [showChanges, setShowChanges] = usePref("koda.showChanges", "0");
+  const [termH, setTermH] = usePref("koda.termH", "260");
+  const [, bump] = useState(0);
+  const tabs = termTabs.get(s.localId) ?? (() => { const t = [`${s.localId}-1`]; termTabs.set(s.localId, t); return t; })();
+  const [tabSel, setTabSel] = useState<Record<string, string>>({});
+  const activeTab = tabs.includes(tabSel[s.localId]) ? tabSel[s.localId] : tabs[0];
+
+  const addTab = () => {
+    const n = `${s.localId}-${Date.now().toString(36)}`;
+    termTabs.set(s.localId, [...tabs, n]);
+    setTabSel({ ...tabSel, [s.localId]: n });
+  };
+  const closeTab = (id: string) => {
+    closeTerminal(id);
+    const rest = tabs.filter((t) => t !== id);
+    if (rest.length === 0) { termTabs.delete(s.localId); setShowTerm("0"); }
+    else termTabs.set(s.localId, rest);
+    bump((x) => x + 1);
+  };
+
+  useEffect(() => {
+    const k = (e: KeyboardEvent) => {
+      if (e.ctrlKey && (e.key === "`" || e.key === "'" || e.code === "Backquote")) { e.preventDefault(); setShowTerm(showTerm === "1" ? "0" : "1"); }
+      if (e.ctrlKey && e.shiftKey && e.key.toLowerCase() === "g") { e.preventDefault(); setShowChanges(showChanges === "1" ? "0" : "1"); }
+    };
+    window.addEventListener("keydown", k);
+    return () => window.removeEventListener("keydown", k);
+  });
+
+  const dragTerm = (e: React.MouseEvent) => {
+    e.preventDefault();
+    const startY = e.clientY, startH = +termH;
+    const move = (ev: MouseEvent) => setTermH(String(Math.min(Math.max(startH + startY - ev.clientY, 120), window.innerHeight - 240)));
+    const up = () => { window.removeEventListener("mousemove", move); window.removeEventListener("mouseup", up); };
+    window.addEventListener("mousemove", move);
+    window.addEventListener("mouseup", up);
+  };
+
+  return (
+    <>
+      <header className="chat-head" data-tauri-drag-region>
+        <KodaFace estado={kodaEstado(s)} size={28} title={KODA_LABEL[kodaEstado(s)]} />
+        <div className="chat-title">
+          <h1>{s.title}</h1>
+          <div className="chat-sub">
+            <EngineBadge engine={s.engine} size={13} /> {adapterOf(s.engine).label} <span className="sep">·</span>
+            <FolderOpen size={12} /> {home && s.cwd.startsWith(home) ? "~" + s.cwd.slice(home.length) : s.cwd}
+            {s.branch && <><GitBranch size={12} /> {s.branch}</>}
+          </div>
+        </div>
+        {s.live && <span className="live-pill">ao vivo</span>}
+        <button className={`icon-btn ${showTerm === "1" ? "on" : ""}`} title="Terminal (Ctrl+')" onClick={() => setShowTerm(showTerm === "1" ? "0" : "1")}><SquareTerminal size={16} /></button>
+        <button className={`icon-btn ${showChanges === "1" ? "on" : ""}`} title="Alterações (Ctrl+Shift+G)" onClick={() => setShowChanges(showChanges === "1" ? "0" : "1")}><GitCompareArrows size={16} /></button>
+        {s.live && <button className="icon-btn" title="Encerrar processo" onClick={onStop}><Power size={15} /></button>}
+      </header>
+
+      <div className="chat-body">
+      <div className="chat-col">
+      <div
+        className="messages" ref={scroller}
+        onScroll={(e) => {
+          const el = e.currentTarget;
+          stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+        }}
+      >
+        <div className="messages-inner">
+          {!s.loaded && <div className="loading">Carregando histórico…</div>}
+          {s.loaded && s.items.length === 0 && (
+            <div className="hint">Sessão nova com <b>{adapterOf(s.engine).label}</b> em <b>{projectName(s.cwd, home)}</b>. Mande a primeira mensagem.</div>
+          )}
+          {items.map((it, i) => (
+            <MessageItem key={i} item={it} cwd={s.cwd} onPermission={(c) => it.kind === "permission" && onAnswer(it.requestId, c)} />
+          ))}
+          {showThinking && s.thinkBuf && <div className="thinking live"><div className="thinking-body">{s.thinkBuf}</div></div>}
+          {s.streaming && <div className="msg assistant streaming"><Markdown text={s.streaming} /></div>}
+          {s.status === "running" && !s.streaming && !s.thinkBuf && (
+            <div className="koda-working"><KodaFace estado="pensando" size={20} /> {adapterOf(s.engine).label} está pensando…</div>
+          )}
+        </div>
+      </div>
+
+      <Composer s={s} onSend={onSend} onInterrupt={onInterrupt} onOption={onOption} />
+
+      {showTerm === "1" && (
+        <div className="term-dock" style={{ height: +termH }}>
+          <div className="dock-resize" onMouseDown={dragTerm} />
+          <div className="term-tabs">
+            {tabs.map((t, i) => (
+              <div key={t} className={`term-tab ${t === activeTab ? "sel" : ""}`} onClick={() => setTabSel({ ...tabSel, [s.localId]: t })}>
+                <SquareTerminal size={12} /> Terminal {i + 1}
+                <button className="term-x" title="Fechar terminal" onClick={(e) => { e.stopPropagation(); closeTab(t); }}><X size={11} /></button>
+              </div>
+            ))}
+            <button className="icon-btn sm" title="Novo terminal" onClick={addTab}><Plus size={13} /></button>
+            <span className="grow" />
+            <span className="term-cwd">{home && s.cwd.startsWith(home) ? "~" + s.cwd.slice(home.length) : s.cwd}</span>
+            <button className="icon-btn sm" title="Esconder" onClick={() => setShowTerm("0")}><X size={13} /></button>
+          </div>
+          <TerminalPane key={activeTab} id={activeTab} cwd={s.cwd} focus />
+        </div>
+      )}
+      </div>
+      {showChanges === "1" && (
+        <ChangesPanel
+          cwd={s.cwd} refreshKey={`${s.status}-${s.items.length}`} busy={s.status === "running"}
+          onSendReview={onSend} onClose={() => setShowChanges("0")}
+        />
+      )}
+      </div>
+    </>
+  );
+}

@@ -1,0 +1,233 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import { ChevronRight, ChevronDown, RefreshCw, GitBranch, GitCommitHorizontal, Send, X, MessageSquare, Check } from "lucide-react";
+import type { FilePatch } from "../types";
+import { commitAll, fileDiff, repoState, type ChangedFile, type RepoState } from "../git";
+import { DiffView, type LineRef } from "./Code";
+
+type Note = { path: string; line: number; side: "old" | "new"; snippet: string; text: string };
+const keyOf = (path: string, r: { line: number; side: string }) => `${path}:${r.side}:${r.line}`;
+
+const STATUS_LABEL: Record<ChangedFile["status"], string> = { M: "M", A: "A", D: "D", R: "R", "?": "N", U: "U" };
+const STATUS_TITLE: Record<ChangedFile["status"], string> = {
+  M: "Modificado", A: "Adicionado", D: "Apagado", R: "Renomeado", "?": "Novo (fora do git)", U: "Em conflito",
+};
+
+/** Painel de arquivos alterados no repositório da sessão: diff, comentários por linha e commit. */
+export function ChangesPanel({ cwd, refreshKey, busy, onSendReview, onClose }: {
+  cwd: string;
+  refreshKey: string;
+  busy: boolean;
+  onSendReview: (text: string) => void;
+  onClose: () => void;
+}) {
+  const [repo, setRepo] = useState<RepoState | null>(null);
+  const [open, setOpen] = useState<Record<string, FilePatch | "loading">>({});
+  const [notes, setNotes] = useState<Record<string, Note>>({});
+  const [editing, setEditing] = useState<string | null>(null);
+  const [draft, setDraft] = useState("");
+  const [msg, setMsg] = useState("");
+  const [toast, setToast] = useState<{ ok: boolean; text: string } | null>(null);
+  const [loading, setLoading] = useState(false);
+  const openRef = useRef(open);
+  openRef.current = open;
+
+  const refresh = useCallback(async () => {
+    setLoading(true);
+    const st = await repoState(cwd).catch(() => ({ kind: "none" }) as RepoState);
+    setRepo(st);
+    // atualiza os diffs abertos
+    if (st.kind === "repo") {
+      const next: Record<string, FilePatch | "loading"> = {};
+      await Promise.all(
+        Object.keys(openRef.current).map(async (p) => {
+          const f = st.files.find((x) => x.path === p);
+          if (f) next[p] = await fileDiff(st.root, f, st.hasHead).catch(() => ({ path: p, kind: "update", hunks: [] }) as FilePatch);
+        }),
+      );
+      setOpen(next);
+    }
+    setLoading(false);
+  }, [cwd]);
+
+  useEffect(() => { refresh(); }, [refresh, refreshKey]);
+  useEffect(() => {
+    const t = setInterval(() => { if (document.visibilityState === "visible") refresh(); }, 8000);
+    return () => clearInterval(t);
+  }, [refresh]);
+
+  if (!repo) return <aside className="changes"><div className="changes-empty">Lendo o repositório…</div></aside>;
+
+  const toggle = async (f: ChangedFile) => {
+    if (repo.kind !== "repo") return;
+    if (open[f.path]) {
+      const n = { ...open };
+      delete n[f.path];
+      setOpen(n);
+      return;
+    }
+    setOpen({ ...open, [f.path]: "loading" });
+    const p = await fileDiff(repo.root, f, repo.hasHead).catch(() => ({ path: f.path, kind: "update", hunks: [] }) as FilePatch);
+    setOpen((o) => ({ ...o, [f.path]: p }));
+  };
+
+  const startNote = (path: string, r: LineRef) => {
+    const k = keyOf(path, r);
+    setEditing(k);
+    setDraft(notes[k]?.text ?? "");
+  };
+  const saveNote = (path: string, r: LineRef) => {
+    const k = keyOf(path, r);
+    const n = { ...notes };
+    if (draft.trim()) n[k] = { path, line: r.line, side: r.side, snippet: r.text.trim(), text: draft.trim() };
+    else delete n[k];
+    setNotes(n);
+    setEditing(null);
+    setDraft("");
+  };
+
+  const noteList = Object.values(notes);
+
+  const sendReview = () => {
+    const byFile = new Map<string, Note[]>();
+    for (const n of noteList) byFile.set(n.path, [...(byFile.get(n.path) ?? []), n]);
+    let text = "Revisei suas alterações. Ajuste o seguinte:\n";
+    for (const [path, ns] of byFile) {
+      text += `\n**${repo.kind === "repo" ? path.replace(repo.root + "/", "") : path}**\n`;
+      for (const n of ns.sort((a, b) => a.line - b.line)) {
+        const where = n.side === "old" ? `linha ${n.line} (removida)` : `linha ${n.line}`;
+        text += `- ${where}: \`${n.snippet.slice(0, 120)}\`\n  → ${n.text.replace(/\n/g, "\n    ")}\n`;
+      }
+    }
+    onSendReview(text);
+    setNotes({});
+  };
+
+  const doCommit = async () => {
+    if (repo.kind !== "repo" || !msg.trim()) return;
+    const r = await commitAll(repo.root, msg.trim());
+    if (r.code === 0) {
+      setToast({ ok: true, text: r.stdout.split("\n")[0] || "Commit feito." });
+      setMsg("");
+      setOpen({});
+    } else setToast({ ok: false, text: (r.stderr || r.stdout).trim().split("\n").slice(-2).join(" ") });
+    setTimeout(() => setToast(null), 5000);
+    refresh();
+  };
+
+  const total = repo.kind === "repo"
+    ? repo.files.reduce((a, f) => ({ add: a.add + f.added, del: a.del + f.removed }), { add: 0, del: 0 })
+    : { add: 0, del: 0 };
+
+  return (
+    <aside className="changes">
+      <div className="changes-head">
+        <b>Alterações</b>
+        {repo.kind === "repo" && <span className="changes-branch"><GitBranch size={12} /> {repo.branch}</span>}
+        <span className="grow" />
+        <button className="icon-btn" title="Atualizar" onClick={refresh}><RefreshCw size={14} className={loading ? "spin" : ""} /></button>
+        <button className="icon-btn" title="Fechar painel" onClick={onClose}><X size={15} /></button>
+      </div>
+
+      {repo.kind === "none" ? (
+        <div className="changes-empty">Essa pasta não é um repositório git.</div>
+      ) : repo.files.length === 0 ? (
+        <div className="changes-empty"><Check size={18} /> Nada alterado desde o último commit.</div>
+      ) : (
+        <>
+          <div className="changes-sum">
+            {repo.files.length} {repo.files.length === 1 ? "arquivo" : "arquivos"}
+            {total.add > 0 && <span className="diff2-add">+{total.add}</span>}
+            {total.del > 0 && <span className="diff2-del">−{total.del}</span>}
+            <span className="grow" />
+            <span className="faint">clique numa linha para comentar</span>
+          </div>
+          <div className="changes-list">
+            {repo.files.map((f) => {
+              const p = open[f.path];
+              const name = f.path.split("/").pop();
+              const dir = f.path.slice(0, f.path.length - (name?.length ?? 0));
+              const count = noteList.filter((n) => n.path === `${repo.root}/${f.path}`).length;
+              return (
+                <div key={f.path} className="cfile">
+                  <button className="cfile-row" onClick={() => toggle(f)} title={f.from ? `${f.from} → ${f.path}` : f.path}>
+                    {p ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
+                    <span className={`cstat s-${STATUS_LABEL[f.status]}`} title={STATUS_TITLE[f.status]}>{STATUS_LABEL[f.status]}</span>
+                    <span className="cfile-name">{name}</span>
+                    <span className="cfile-dir">{dir}</span>
+                    <span className="grow" />
+                    {count > 0 && <span className="cnote-count"><MessageSquare size={11} /> {count}</span>}
+                    {f.added > 0 && <span className="diff2-add">+{f.added}</span>}
+                    {f.removed > 0 && <span className="diff2-del">−{f.removed}</span>}
+                  </button>
+                  {p === "loading" && <div className="cfile-loading">Carregando diff…</div>}
+                  {p && p !== "loading" && (
+                    p.hunks.length === 0 ? <div className="cfile-loading">Sem diff de texto (arquivo binário ou apagado).</div> : (
+                      <DiffView
+                        patch={p} bare full
+                        onLine={(r) => startNote(p.path, r)}
+                        after={(r) => {
+                          const k = keyOf(p.path, r);
+                          if (editing === k) {
+                            return (
+                              <div className="note-edit">
+                                <textarea
+                                  autoFocus value={draft} placeholder="O que o agente deve mudar aqui?"
+                                  onChange={(e) => setDraft(e.target.value)}
+                                  onKeyDown={(e) => {
+                                    if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) saveNote(p.path, r);
+                                    if (e.key === "Escape") setEditing(null);
+                                  }}
+                                />
+                                <div className="note-actions">
+                                  <span className="faint">Ctrl+Enter salva · Esc cancela</span>
+                                  <span className="grow" />
+                                  <button className="btn" onClick={() => setEditing(null)}>Cancelar</button>
+                                  <button className="btn primary" onClick={() => saveNote(p.path, r)}>Comentar</button>
+                                </div>
+                              </div>
+                            );
+                          }
+                          const n = notes[k];
+                          return n ? (
+                            <div className="note-view" onClick={(e) => { e.stopPropagation(); startNote(p.path, r); }}>
+                              <MessageSquare size={12} /> <span>{n.text}</span>
+                            </div>
+                          ) : null;
+                        }}
+                      />
+                    )
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </>
+      )}
+
+      {noteList.length > 0 && (
+        <div className="review-bar">
+          <span><MessageSquare size={13} /> {noteList.length} {noteList.length === 1 ? "comentário" : "comentários"}</span>
+          <span className="grow" />
+          <button className="btn" onClick={() => setNotes({})}>Descartar</button>
+          <button className="btn primary" onClick={sendReview} disabled={busy} title={busy ? "Espere o agente terminar" : ""}>
+            <Send size={13} /> Enviar ao agente
+          </button>
+        </div>
+      )}
+
+      {repo.kind === "repo" && repo.files.length > 0 && (
+        <div className="commit-box">
+          <textarea
+            value={msg} placeholder="Mensagem do commit" rows={2}
+            onChange={(e) => setMsg(e.target.value)}
+            onKeyDown={(e) => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) doCommit(); }}
+          />
+          <button className="btn primary" disabled={!msg.trim()} onClick={doCommit} title="git add -A && git commit">
+            <GitCommitHorizontal size={14} /> Commit de tudo
+          </button>
+        </div>
+      )}
+      {toast && <div className={`changes-toast ${toast.ok ? "ok" : "err"}`}>{toast.text}</div>}
+    </aside>
+  );
+}

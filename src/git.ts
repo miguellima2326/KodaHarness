@@ -1,0 +1,106 @@
+import { invoke } from "@tauri-apps/api/core";
+import type { FilePatch, Hunk } from "./types";
+
+type Out = { code: number; stdout: string; stderr: string };
+
+export function git(cwd: string, args: string[]): Promise<Out> {
+  return invoke<Out>("run_capture", { program: "git", args, cwd, env: null });
+}
+
+export type FileStatus = "M" | "A" | "D" | "R" | "?" | "U";
+export type ChangedFile = { path: string; status: FileStatus; added: number; removed: number; from?: string };
+
+export type RepoState =
+  | { kind: "none" }
+  | { kind: "repo"; root: string; branch: string; files: ChangedFile[]; ahead: number; hasHead: boolean };
+
+export async function repoState(cwd: string): Promise<RepoState> {
+  const top = await git(cwd, ["rev-parse", "--show-toplevel"]).catch(() => null);
+  if (!top || top.code !== 0) return { kind: "none" };
+  const root = top.stdout.trim();
+  const [st, br, num, ahead] = await Promise.all([
+    git(root, ["status", "--porcelain=v1", "-uall"]),
+    git(root, ["rev-parse", "--abbrev-ref", "HEAD"]),
+    git(root, ["diff", "HEAD", "--numstat"]),
+    git(root, ["rev-list", "--count", "@{upstream}..HEAD"]),
+  ]);
+  const hasHead = br.code === 0 && br.stdout.trim() !== "HEAD";
+  const stats = new Map<string, [number, number]>();
+  for (const l of num.stdout.split("\n")) {
+    const m = l.match(/^(\d+|-)\t(\d+|-)\t(.+)$/);
+    if (m) stats.set(m[3].replace(/^.*\{.* => (.*)\}.*$/, "$1"), [+m[1] || 0, +m[2] || 0]);
+  }
+  const files: ChangedFile[] = [];
+  for (const l of st.stdout.split("\n")) {
+    if (l.length < 4) continue;
+    const xy = l.slice(0, 2);
+    let path = l.slice(3);
+    let from: string | undefined;
+    if (path.includes(" -> ")) [from, path] = path.split(" -> ");
+    path = path.replace(/^"(.*)"$/, "$1");
+    const status: FileStatus =
+      xy === "??" ? "?" : xy.includes("U") ? "U" : xy.includes("D") ? "D" : xy.includes("R") ? "R" : xy.includes("A") ? "A" : "M";
+    const [added, removed] = stats.get(path) ?? [0, 0];
+    files.push({ path, status, added, removed, from });
+  }
+  return {
+    kind: "repo", root, files, hasHead,
+    branch: hasHead ? br.stdout.trim() : "(sem commits)",
+    ahead: ahead.code === 0 ? parseInt(ahead.stdout) || 0 : 0,
+  };
+}
+
+/** Converte um diff unificado do git nos mesmos hunks usados pelas edições dos agentes. */
+export function parseUnified(text: string, path: string): FilePatch {
+  const hunks: Hunk[] = [];
+  let cur: Hunk | null = null;
+  let kind: FilePatch["kind"] = "update";
+  for (const l of text.replace(/\n$/, "").split("\n")) {
+    if (l.startsWith("new file mode") || l.startsWith("--- /dev/null")) kind = "create";
+    const m = l.match(/^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/);
+    if (m) {
+      cur = { oldStart: +m[1], oldLines: m[2] === undefined ? 1 : +m[2], newStart: +m[3], newLines: m[4] === undefined ? 1 : +m[4], lines: [] };
+      hunks.push(cur);
+      continue;
+    }
+    if (!cur) continue;
+    if (l.startsWith("\\")) continue;
+    if (l.startsWith("+") || l.startsWith("-") || l.startsWith(" ")) cur.lines.push(l);
+  }
+  return { path, kind, hunks };
+}
+
+export async function fileDiff(root: string, f: ChangedFile, hasHead: boolean): Promise<FilePatch> {
+  const abs = `${root}/${f.path}`;
+  if (f.status === "?") {
+    const r = await git(root, ["diff", "--no-color", "--no-ext-diff", "--no-index", "--", "/dev/null", f.path]);
+    const p = parseUnified(r.stdout, abs);
+    return { ...p, kind: "create" };
+  }
+  const args = hasHead
+    ? ["diff", "--no-color", "--no-ext-diff", "-U3", "HEAD", "--", f.path]
+    : ["diff", "--no-color", "--no-ext-diff", "-U3", "--cached", "--", f.path];
+  const r = await git(root, args);
+  return parseUnified(r.stdout, abs);
+}
+
+export async function commitAll(root: string, message: string): Promise<Out> {
+  const add = await git(root, ["add", "-A"]);
+  if (add.code !== 0) return add;
+  return git(root, ["commit", "-m", message]);
+}
+
+/** Cria um worktree novo numa branch nova, ao lado do repositório (pasta <repo>.worktrees/<nome>). */
+export async function createWorktree(cwd: string, name: string): Promise<{ ok: true; path: string; branch: string } | { ok: false; error: string }> {
+  const top = await git(cwd, ["rev-parse", "--show-toplevel"]);
+  if (top.code !== 0) return { ok: false, error: "Essa pasta não é um repositório git." };
+  const root = top.stdout.trim();
+  const head = await git(root, ["rev-parse", "--verify", "HEAD"]);
+  if (head.code !== 0) return { ok: false, error: "O repositório ainda não tem nenhum commit." };
+  const slug = name.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^a-z0-9._-]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40) || "sessao";
+  const branch = `koda/${slug}`;
+  const path = `${root}.worktrees/${slug}`;
+  const r = await git(root, ["worktree", "add", "-b", branch, path, "HEAD"]);
+  if (r.code !== 0) return { ok: false, error: (r.stderr || r.stdout).trim() };
+  return { ok: true, path, branch };
+}

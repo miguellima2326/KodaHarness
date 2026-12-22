@@ -1,0 +1,46 @@
+mod engine;
+mod history;
+mod pty;
+mod store;
+
+use tauri::{Manager, RunEvent};
+
+#[tauri::command]
+fn home_dir() -> String {
+    dirs::home_dir().map(|p| p.to_string_lossy().into()).unwrap_or_default()
+}
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    tauri::Builder::default()
+        .plugin(tauri_plugin_notification::init())
+        .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_opener::init())
+        .manage(engine::Engines::default())
+        .manage(pty::Terms::default())
+        .invoke_handler(tauri::generate_handler![
+            home_dir,
+            history::list_sessions,
+            history::load_session,
+            engine::which_program,
+            engine::run_capture,
+            engine::start_process,
+            engine::write_stdin,
+            engine::stop_process,
+            store::save_app_session,
+            store::list_app_sessions,
+            store::delete_app_session,
+            pty::pty_open,
+            pty::pty_write,
+            pty::pty_resize,
+            pty::pty_close,
+        ])
+        .build(tauri::generate_context!())
+        .expect("erro ao iniciar o app")
+        .run(|app, event| {
+            if let RunEvent::Exit = event {
+                engine::kill_all(&app.state::<engine::Engines>());
+                pty::kill_all(&app.state::<pty::Terms>());
+            }
+        });
+}
