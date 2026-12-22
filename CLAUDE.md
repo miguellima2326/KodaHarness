@@ -20,4 +20,5 @@ App desktop (Tauri 2 + React + Rust) para várias sessões de agentes de código
 - `src/github.ts`: PR/esteira via `gh`; `src/github-logic.ts`: regras puras, testadas com `pnpm test` (`tests/`)
 - Máquinas remotas: `src-tauri/src/remote.rs` (ssh, aspas, sondagem, chaves, encerrar grupo remoto); `src/remote.ts` + `src/remote-logic.ts`. Pasta remota = `ssh://<id-da-máquina>/<caminho>`; `remoteDe()` converte antes de chamar o Rust. Teste contra máquina real: `KODA_TEST_SSH=usuario@host cargo test -- --ignored maquina_real`
 - Agentes (instalar/entrar, MCP de todos, skills do agy): `src/agents.ts` + `src/agents-logic.ts` (puro, testado); tela `components/AgentsSetup.tsx`; aba MCP em `components/Extensions.tsx`; `src-tauri/src/files.rs` tira chaves de JSON (o OpenCode não tem `mcp remove`)
+- Avisos: `src/notify-logic.ts` (textos, rajadas, filtro; puro, testado) + `src/notify.ts` (envio, clique, som, número); `src-tauri/src/attention.rs` (número no ícone via D-Bus no Linux, foco)
 - Rodar: `pnpm tauri dev`

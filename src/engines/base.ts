@@ -1,12 +1,14 @@
 import { structuredPatch } from "diff";
 import type { EngineId, FilePatch, Item, Option, Session } from "../types";
 import type { EngineSettings } from "../settings";
+import type { EventoBruto } from "../notify-logic";
 
 /** Rodando no Windows? (para mostrar comandos de instalação certos) */
 export const IS_WINDOWS = typeof navigator !== "undefined" && /Windows/i.test(navigator.userAgent);
 
 export interface Effects {
-  notify?: { title: string; body: string };
+  /** Evento para avisar a pessoa (o App monta o texto; specs/004). */
+  notify?: EventoBruto;
   usage?: { utilization?: number; resetsAt?: number };
   turnEnded?: boolean;
 }
@@ -55,7 +57,11 @@ export function flush(s: Session): Session {
 
 export function endTurn(s: Session, fx: Effects, error?: string): Session {
   const f = flush(s);
-  fx.notify = { title: error ? "Terminou com erro" : "Pronto", body: s.title };
+  // Última resposta de texto deste turno (depois da última mensagem da pessoa).
+  let ultimo: { text?: string } | undefined;
+  for (let i = f.items.length - 1; i >= 0 && f.items[i].kind !== "user"; i--)
+    if (f.items[i].kind === "text") { ultimo = f.items[i] as { text: string }; break; }
+  fx.notify = error ? { kind: "error", text: error } : { kind: "done", text: ultimo?.text ?? "" };
   fx.turnEnded = true;
   return {
     ...f,

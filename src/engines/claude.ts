@@ -155,7 +155,7 @@ export const claude: Adapter = {
       case "control_request": {
         const r = msg.request;
         if (r?.subtype !== "can_use_tool") return s;
-        fx.notify = { title: "Permissão pedida", body: `${s.title}: ${r.tool_name}` };
+        fx.notify = { kind: "permission", tool: r.tool_name, input: r.input };
         return {
           ...s, status: "waiting",
           items: [...s.items, {

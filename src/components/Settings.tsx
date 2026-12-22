@@ -8,11 +8,52 @@ import { ACCENTS, cacheModels, updateEngine, updateSettings, useSettings, type A
 import { EngineBadge } from "./EngineBadge";
 import { MachinesSection } from "./Machines";
 import { Select } from "./Select";
+import { PREFS_PADRAO, type PrefsAviso } from "../notify-logic";
+import { testarAviso } from "../notify";
 
 type Tab = "geral" | "agentes" | "maquinas" | "aparencia";
 
 function Toggle({ on, onChange }: { on: boolean; onChange: (v: boolean) => void }) {
   return <button className={`toggle ${on ? "on" : ""}`} onClick={() => onChange(!on)} role="switch" aria-checked={on}><span /></button>;
+}
+
+const TIPOS: { id: keyof PrefsAviso; label: string }[] = [
+  { id: "permission", label: "Pediu permissão" },
+  { id: "question", label: "Fez uma pergunta" },
+  { id: "done", label: "Terminou" },
+  { id: "error", label: "Deu erro" },
+  { id: "connection", label: "Conexão caiu" },
+];
+
+/** Tipos de aviso, som, tarefas rápidas e teste (specs/004, História 2). */
+function NotifyPrefs() {
+  const s = useSettings();
+  const p = { ...PREFS_PADRAO, ...(s.notify ?? {}) };
+  const set = (k: keyof PrefsAviso, v: boolean | number) => updateSettings((x) => ({ ...x, notify: { ...PREFS_PADRAO, ...(x.notify ?? {}), [k]: v } }));
+  const [teste, setTeste] = useState<"" | "ok" | "bloqueado">("");
+  return (
+    <>
+      <Row title="Avisar quando" hint="Permissão e pergunta deixam a sessão parada esperando você.">
+        <div className="notif-chips">
+          {TIPOS.map((t) => (
+            <button key={t.id} className={`chip ${p[t.id] ? "on" : ""}`} onClick={() => set(t.id, !p[t.id])} aria-pressed={!!p[t.id]}>{t.label}</button>
+          ))}
+        </div>
+      </Row>
+      <Row title="Som" hint="Um toque curto; diferente para &quot;esperando você&quot; e &quot;terminou&quot;.">
+        <Toggle on={p.sound} onChange={(v) => set("sound", v)} />
+      </Row>
+      <Row title="Não avisar tarefas rápidas" hint="Pula o aviso de &quot;terminou&quot; quando a tarefa leva menos que isso. Permissões e perguntas sempre avisam.">
+        <Select down value={String(p.minSeconds)} onChange={(v) => set("minSeconds", Number(v))} options={[
+          { id: "0", label: "Avisar sempre" }, { id: "15", label: "Menos de 15 s" }, { id: "30", label: "Menos de 30 s" },
+          { id: "60", label: "Menos de 1 min" }, { id: "120", label: "Menos de 2 min" },
+        ]} />
+      </Row>
+      <Row title="Testar aviso" hint={teste === "bloqueado" ? "O sistema está bloqueando os avisos do Koda. Libere nas configurações de notificação do sistema." : teste === "ok" ? "Enviado. Se não apareceu, confira o modo Não perturbe do sistema." : "Mostra um aviso de exemplo."}>
+        <button className="btn sm" onClick={async () => setTeste((await testarAviso(p.sound)) ? "ok" : "bloqueado")}>Testar</button>
+      </Row>
+    </>
+  );
 }
 
 function Row({ title, hint, children }: { title: string; hint?: string; children: React.ReactNode }) {
@@ -156,9 +197,10 @@ export function SettingsView({ home, onClose, onAgents }: { home: string; onClos
                   <FolderOpen size={14} /> <span>{s.defaultDir ? s.defaultDir.replace(home, "~") : "~"}</span>
                 </button>
               </Row>
-              <Row title="Notificações" hint="Avisa quando uma sessão termina ou pede permissão e o app não está em foco.">
+              <Row title="Notificações" hint="Avisos do sistema quando uma sessão termina, espera você ou dá erro e você não está olhando para ela. Clicar no aviso abre a sessão.">
                 <Toggle on={s.notifications} onChange={(v) => updateSettings((x) => ({ ...x, notifications: v }))} />
               </Row>
+              {s.notifications && <NotifyPrefs />}
               <Row title="Mostrar raciocínio" hint="Exibe os blocos de raciocínio (recolhidos) na conversa.">
                 <Toggle on={s.showThinking} onChange={(v) => updateSettings((x) => ({ ...x, showThinking: v }))} />
               </Row>

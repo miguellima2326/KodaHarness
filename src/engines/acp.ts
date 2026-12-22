@@ -195,7 +195,7 @@ export function makeAcp(o: {
       // Pedidos do agente para nós.
       if (msg.method === "session/request_permission" && msg.id != null) {
         const tc = msg.params?.toolCall ?? {};
-        fx.notify = { title: "Permissão pedida", body: `${s.title}: ${tc.title ?? "ferramenta"}` };
+        fx.notify = { kind: "permission", tool: tc.title ?? tc.kind, input: tc.rawInput };
         return {
           ...flush(s), status: "waiting",
           items: [...flush(s).items, {

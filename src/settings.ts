@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from "react";
 import type { EngineId } from "./types";
+import type { PrefsAviso } from "./notify-logic";
 import type { Maquina } from "./remote";
 
 export interface EngineSettings {
@@ -16,6 +17,8 @@ export interface Settings {
   defaultEngine: EngineId;
   defaultDir: string;
   notifications: boolean;
+  /** Tipos de aviso, som e tempo mínimo (specs/004). `notifications` continua como chave geral. */
+  notify?: Partial<PrefsAviso>;
   showThinking: boolean;
   accent: Accent;
   engines: Record<EngineId, EngineSettings>;
