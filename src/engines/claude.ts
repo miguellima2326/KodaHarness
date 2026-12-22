@@ -2,7 +2,7 @@ import { Sparkles, Gem, Scale, Zap, Hand, FilePen, Map as MapIcon, ShieldOff, Wa
 import type { Item } from "../types";
 import { cacheCommands } from "../settings";
 import type { FilePatch, SlashCommand } from "../types";
-import { endTurn, textOf, type Adapter } from "./base";
+import { endTurn, textOf, IS_WINDOWS, type Adapter } from "./base";
 
 function toPatch(r: any): FilePatch | undefined {
   if (!r || typeof r !== "object" || !r.filePath) return undefined;
@@ -64,7 +64,7 @@ export const claude: Adapter = {
   color: "#b197fc",
   blurb: "Usa sua assinatura do Claude (Pro/Max) pelo CLI oficial.",
   defaultProgram: "claude",
-  installHint: "curl -fsSL https://claude.ai/install.sh | bash",
+  installHint: IS_WINDOWS ? "irm https://claude.ai/install.ps1 | iex  (no PowerShell)" : "curl -fsSL https://claude.ai/install.sh | bash",
   persist: false,
   restartOnOptionChange: true,
   models: [

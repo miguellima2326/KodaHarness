@@ -19,7 +19,7 @@
   --amber: #f2c25c;
   --blue: #8ab4f0;
   --radius: 10px;
-  --mono: "JetBrains Mono", "Fira Code", ui-monospace, "Cascadia Code", Menlo, monospace;
+  --mono: "JetBrains Mono", "Fira Code", "Cascadia Mono", "Cascadia Code", Consolas, ui-monospace, Menlo, monospace;
   font-family: Inter, "SF Pro Text", "Segoe UI", system-ui, sans-serif;
   font-size: 14px;
   color: var(--text);
@@ -635,7 +635,7 @@ pre code { background: none; padding: 0; border-radius: 0; font-size: inherit; }
 .term-tab.sel { background: var(--panel-3); color: var(--text); box-shadow: inset 0 -2px 0 var(--accent); }
 .term-x { display: grid; place-items: center; width: 16px; height: 16px; border-radius: 4px; color: var(--faint); background: none; border: 0; cursor: pointer; }
 .term-x:hover { background: var(--line-2); color: var(--text); }
-.term-cwd { color: var(--faint); font-family: ui-monospace, monospace; font-size: 11px; margin-right: 4px; }
+.term-cwd { color: var(--faint); font-family: var(--mono); font-size: 11px; margin-right: 4px; }
 .term-box { flex: 1; min-height: 0; padding: 6px 4px 4px 10px; }
 .term-host { width: 100%; height: 100%; }
 .term-host .xterm { height: 100%; }
@@ -646,7 +646,7 @@ pre code { background: none; padding: 0; border-radius: 0; font-size: inherit; }
 /* ---------- painel de alterações ---------- */
 .changes { width: min(46%, 620px); min-width: 360px; border-left: 1px solid var(--line); background: var(--panel); display: flex; flex-direction: column; position: relative; }
 .changes-head { display: flex; align-items: center; gap: 8px; padding: 12px 12px 10px 14px; border-bottom: 1px solid var(--line); font-size: 13px; }
-.changes-branch { display: inline-flex; align-items: center; gap: 4px; color: var(--muted); font-family: ui-monospace, monospace; font-size: 11.5px; }
+.changes-branch { display: inline-flex; align-items: center; gap: 4px; color: var(--muted); font-family: var(--mono); font-size: 11.5px; }
 .changes-empty { display: flex; gap: 8px; align-items: center; justify-content: center; color: var(--muted); padding: 40px 16px; font-size: 13px; }
 .changes-sum { display: flex; align-items: center; gap: 8px; padding: 8px 14px; font-size: 12px; color: var(--muted); border-bottom: 1px solid var(--line); }
 .changes-list { flex: 1; overflow-y: auto; }
@@ -655,7 +655,7 @@ pre code { background: none; padding: 0; border-radius: 0; font-size: inherit; }
 .cfile-row:hover { background: var(--panel-2); }
 .cfile-name { font-weight: 500; white-space: nowrap; }
 .cfile-dir { color: var(--faint); font-size: 11.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; direction: rtl; min-width: 0; }
-.cstat { width: 16px; height: 16px; border-radius: 4px; display: grid; place-items: center; font-size: 10px; font-weight: 700; font-family: ui-monospace, monospace; background: var(--panel-3); color: var(--muted); flex: none; }
+.cstat { width: 16px; height: 16px; border-radius: 4px; display: grid; place-items: center; font-size: 10px; font-weight: 700; font-family: var(--mono); background: var(--panel-3); color: var(--muted); flex: none; }
 .cstat.s-N, .cstat.s-A { color: var(--green); }
 .cstat.s-D { color: var(--red); }
 .cstat.s-U { color: var(--amber); }

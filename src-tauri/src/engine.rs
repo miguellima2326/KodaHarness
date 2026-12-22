@@ -60,11 +60,33 @@ pub fn resolve_program(name: &str) -> Option<PathBuf> {
         PathBuf::from("/opt/homebrew/bin"),
         PathBuf::from("/usr/bin"),
         home.join("AppData/Roaming/npm"),
+        home.join("AppData/Local/Programs"),
+        home.join("scoop/shims"),
+        home.join(".local/share/pnpm"),
+        home.join("AppData/Local/pnpm"),
     ];
     let exts: &[&str] = if cfg!(windows) { &[".exe", ".cmd", ""] } else { &[""] };
     dirs.iter()
         .flat_map(|d| exts.iter().map(move |e| d.join(format!("{name}{e}"))))
         .find(|p| p.exists())
+}
+
+/// Encerra o processo e os filhos dele. No Windows os CLIs do npm são scripts `.cmd`
+/// que abrem o `node` por baixo: matar só o `.cmd` deixaria o agente rodando escondido.
+fn kill_tree(child: &mut Child) {
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        let _ = Command::new("taskkill")
+            .args(["/PID", &child.id().to_string(), "/T", "/F"])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .creation_flags(0x0800_0000)
+            .status();
+    }
+    let _ = child.kill();
+    let _ = child.wait();
 }
 
 fn emit(app: &AppHandle, local_id: &str, kind: &'static str, data: Value) {
@@ -200,14 +222,16 @@ pub fn write_stdin(engines: State<Engines>, local_id: String, msg: Value) -> Res
 
 #[tauri::command]
 pub fn stop_process(engines: State<Engines>, local_id: String) -> Result<(), String> {
-    if let Some(mut live) = engines.0.lock().unwrap().remove(&local_id) {
-        let _ = live.child.kill();
+    let live = engines.0.lock().unwrap().remove(&local_id);
+    if let Some(mut live) = live {
+        kill_tree(&mut live.child);
     }
     Ok(())
 }
 
 pub fn kill_all(engines: &Engines) {
-    for (_, mut live) in engines.0.lock().unwrap().drain() {
-        let _ = live.child.kill();
+    let all: Vec<Live> = engines.0.lock().unwrap().drain().map(|(_, l)| l).collect();
+    for mut live in all {
+        kill_tree(&mut live.child);
     }
 }
