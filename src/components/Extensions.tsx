@@ -25,10 +25,20 @@ function useClaude(home: string) {
   const s = useSettings();
   const program = s.engines.claude.program || "claude";
   const env = s.engines.claude.env;
-  return useCallback(async (args: string[]): Promise<Out> =>
-    invoke<Out>("run_capture", { program, args, cwd: home, env: parseEnv(env, home) }),
+  return useCallback(async (args: string[], cwd?: string): Promise<Out> =>
+    invoke<Out>("run_capture", { program, args, cwd: cwd || home, env: parseEnv(env, home) }),
   [program, home, env]);
 }
+
+const SCOPE_LABEL: Record<string, string> = { user: "usuário", project: "projeto", local: "local", synced: "da conta claude.ai", builtin: "embutido" };
+const SCOPE_HINT: Record<string, string> = {
+  user: "Vale para todos os projetos", project: "Fica no .claude do projeto", local: "Só neste projeto, só para você",
+  synced: "Sincronizado da sua conta no claude.ai (gerencie por lá)", builtin: "Vem com o Claude Code",
+};
+const MCP_STATUS: Record<string, string> = {
+  "Connected": "Conectado", "Needs authentication": "Precisa de login", "Failed to connect": "Falha ao conectar",
+  "Pending": "Aguardando", "Disabled": "Desativado",
+};
 
 function parseMcp(text: string): Mcp[] {
   const out: Mcp[] = [];
@@ -37,7 +47,8 @@ function parseMcp(text: string): Mcp[] {
     if (!m) continue;
     const st = m[3].trim();
     const tone = st.startsWith("✔") ? "ok" : st.startsWith("!") ? "warn" : st.startsWith("✗") ? "bad" : "idle";
-    out.push({ name: m[1], target: m[2], status: st.replace(/^[✔✗!⏸]\s*/, ""), tone });
+    const raw = st.replace(/^[✔✗!⏸]\s*/, "");
+    out.push({ name: m[1], target: m[2], status: MCP_STATUS[raw] ?? raw, tone });
   }
   return out;
 }
@@ -81,10 +92,10 @@ export function ExtensionsView({ home, onClose }: { home: string; onClose: () =>
   }, [onClose]);
   useEffect(() => { if (toast) { const t = setTimeout(() => setToast(null), 5000); return () => clearTimeout(t); } }, [toast]);
 
-  const act = async (key: string, args: string[], okText: string, reload: () => Promise<void>) => {
+  const act = async (key: string, args: string[], okText: string, reload: () => Promise<void>, cwd?: string) => {
     setBusy(key);
     try {
-      const r = await run(args);
+      const r = await run(args, cwd);
       if (r.code === 0) setToast({ ok: true, text: okText });
       else setToast({ ok: false, text: (r.stderr || r.stdout).trim().split("\n").slice(-3).join(" ") || "Falhou." });
       await reload();
@@ -133,21 +144,27 @@ export function ExtensionsView({ home, onClose }: { home: string; onClose: () =>
               <div className="ext-list">
                 {filteredInstalled.map((p) => {
                   const [name, market] = p.id.split("@");
-                  const key = p.id + p.scope;
-                  const locked = p.scope === "synced" || market === "builtin";
+                  const key = `${p.id}|${p.scope}|${p.projectPath ?? ""}`;
+                  const locked = p.scope === "synced" || market === "builtin" || market === "synced";
                   const scopeArg = ["user", "project", "local"].includes(p.scope) ? ["--scope", p.scope] : [];
+                  // escopo de projeto/local: o comando precisa rodar dentro da pasta do projeto
+                  const where = p.scope === "project" || p.scope === "local" ? p.projectPath : undefined;
                   return (
                     <div key={key} className={`ext-item ${p.enabled ? "" : "disabled"}`}>
                       <div className="ext-icon"><Puzzle size={16} /></div>
                       <div className="ext-main">
-                        <div className="ext-name">{name} {p.version && <span className="ver">v{p.version}</span>}</div>
-                        <div className="ext-meta"><span className="pill">{market}</span><span className="pill">{p.scope}</span>{p.projectPath && <span className="muted">{p.projectPath.replace(home, "~")}</span>}</div>
+                        <div className="ext-name">{name} {p.version && p.version !== "unknown" && <span className="ver">v{p.version}</span>}</div>
+                        <div className="ext-meta">
+                          {market && market !== "synced" && <span className="pill">{market}</span>}
+                          <span className="pill" title={SCOPE_HINT[p.scope] ?? ""}>{SCOPE_LABEL[p.scope] ?? p.scope}</span>
+                          {where && <span className="muted">{where.replace(home, "~")}</span>}
+                        </div>
                       </div>
                       {busy === key ? <Loader2 size={16} className="spin" /> : (
                         <div className="ext-actions">
-                          {!locked && <button className="icon-btn" title="Atualizar" onClick={() => act(key, ["plugin", "update", p.id, ...scopeArg, "--yes"], `${name} atualizado`, loadPlugins)}><ArrowUpCircle size={15} /></button>}
-                          {!locked && <button className="icon-btn danger" title="Desinstalar" onClick={() => act(key, ["plugin", "uninstall", p.id, ...scopeArg, "--yes"], `${name} removido`, loadPlugins)}><Trash2 size={15} /></button>}
-                          <Toggle on={p.enabled} disabled={locked} onChange={(v) => act(key, ["plugin", v ? "enable" : "disable", p.id, ...scopeArg], `${name} ${v ? "ativado" : "desativado"}`, loadPlugins)} />
+                          {!locked && <button className="icon-btn" title="Atualizar" onClick={() => act(key, ["plugin", "update", p.id, ...scopeArg, "--yes"], `${name} atualizado`, loadPlugins, where)}><ArrowUpCircle size={15} /></button>}
+                          {!locked && <button className="icon-btn danger" title="Desinstalar" onClick={() => act(key, ["plugin", "uninstall", p.id, ...scopeArg, "--yes"], `${name} removido`, loadPlugins, where)}><Trash2 size={15} /></button>}
+                          <Toggle on={p.enabled} disabled={locked} onChange={(v) => act(key, ["plugin", v ? "enable" : "disable", p.id, ...scopeArg], `${name} ${v ? "ativado" : "desativado"}`, loadPlugins, where)} />
                         </div>
                       )}
                     </div>
@@ -201,7 +218,7 @@ function Toggle({ on, onChange, disabled }: { on: boolean; onChange: (v: boolean
   return <button disabled={disabled} className={`toggle ${on ? "on" : ""}`} onClick={() => onChange(!on)} role="switch" aria-checked={on}><span /></button>;
 }
 
-type Act = (key: string, args: string[], okText: string, reload: () => Promise<void>) => Promise<void>;
+type Act = (key: string, args: string[], okText: string, reload: () => Promise<void>, cwd?: string) => Promise<void>;
 
 function Markets({ markets, busy, act, reload }: { markets: Market[] | null; busy: string | null; act: Act; reload: () => Promise<void> }) {
   const [src, setSrc] = useState("");
