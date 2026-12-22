@@ -435,7 +435,7 @@ function Chat({
       </div>
       {showChanges === "1" && (
         <ChangesPanel
-          cwd={s.cwd} refreshKey={`${s.status}-${s.items.length}`} busy={s.status === "running"}
+          cwd={s.cwd} title={s.title} refreshKey={`${s.status}-${s.items.length}`} busy={s.status === "running"}
           onSendReview={onSend} onClose={() => setShowChanges("0")}
           onWorktreeRemoved={(msg) => {
             if (s.live) onStop();

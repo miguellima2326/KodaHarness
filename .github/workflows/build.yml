@@ -40,6 +40,7 @@ jobs:
           workspaces: src-tauri
       - run: pnpm install --frozen-lockfile
       - run: pnpm build   # tsc + vite (o Rust precisa do dist/)
+      - run: pnpm test    # lógica pura (tests/)
       - run: cargo test --manifest-path src-tauri/Cargo.toml
 
   plataformas:
