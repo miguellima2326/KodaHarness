@@ -1,12 +1,15 @@
 name: Build
 
-# Compila o Koda em Windows, Linux e macOS em todo PR e push nas branches principais.
-# Os instaladores ficam nos "Artifacts" da execução. Uma tag v* cria um rascunho de release.
+# Repositório privado: minutos do Actions são limitados (Windows conta 2x, macOS 10x).
+#   PR para devel/main  -> checagem + instalador Windows
+#   push na main        -> checagem + Windows + Linux
+#   tag v* ou manual    -> tudo (inclui macOS) e rascunho de release
+# Os instaladores ficam em "Artifacts" na página da execução.
 on:
   pull_request:
     branches: [devel, main]
   push:
-    branches: [devel, main]
+    branches: [main]
     tags: ["v*"]
   workflow_dispatch:
 
@@ -39,25 +42,34 @@ jobs:
       - run: pnpm build   # tsc + vite (o Rust precisa do dist/)
       - run: cargo test --manifest-path src-tauri/Cargo.toml
 
+  plataformas:
+    name: Escolher plataformas
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.m.outputs.matrix }}
+    steps:
+      - id: m
+        shell: bash
+        run: |
+          win='{"nome":"Windows","os":"windows-latest","args":""}'
+          lin='{"nome":"Linux","os":"ubuntu-22.04","args":""}'
+          arm='{"nome":"macOS (Apple Silicon)","os":"macos-latest","args":"--target aarch64-apple-darwin"}'
+          x64='{"nome":"macOS (Intel)","os":"macos-latest","args":"--target x86_64-apple-darwin"}'
+          if [[ "$GITHUB_REF" == refs/tags/v* || "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
+            lista="$win,$lin,$arm,$x64"
+          elif [[ "$GITHUB_EVENT_NAME" == push ]]; then
+            lista="$win,$lin"
+          else
+            lista="$win"
+          fi
+          echo "matrix={\"include\":[$lista]}" >> "$GITHUB_OUTPUT"
+
   instaladores:
     name: Instalador ${{ matrix.nome }}
-    needs: checar
+    needs: [checar, plataformas]
     strategy:
       fail-fast: false
-      matrix:
-        include:
-          - nome: Windows
-            os: windows-latest
-            args: ""
-          - nome: Linux
-            os: ubuntu-22.04
-            args: ""
-          - nome: macOS (Apple Silicon)
-            os: macos-latest
-            args: "--target aarch64-apple-darwin"
-          - nome: macOS (Intel)
-            os: macos-latest
-            args: "--target x86_64-apple-darwin"
+      matrix: ${{ fromJSON(needs.plataformas.outputs.matrix) }}
     runs-on: ${{ matrix.os }}
     permissions:
       contents: write
