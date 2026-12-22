@@ -1,11 +1,18 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ChevronRight, ChevronDown, RefreshCw, GitBranch, GitCommitHorizontal, Send, X, MessageSquare, Check } from "lucide-react";
+import { ChevronRight, ChevronDown, RefreshCw, GitBranch, GitCommitHorizontal, Send, X, MessageSquare, Check, FolderGit2, Trash2, AlertTriangle } from "lucide-react";
 import type { FilePatch } from "../types";
-import { commitAll, fileDiff, repoState, type ChangedFile, type RepoState } from "../git";
+import { commitAll, fileDiff, removeWorktree, repoState, worktreeInfo, type ChangedFile, type RepoState, type WorktreeInfo } from "../git";
 import { DiffView, type LineRef } from "./Code";
 
 type Note = { path: string; line: number; side: "old" | "new"; snippet: string; text: string };
 const keyOf = (path: string, r: { line: number; side: string }) => `${path}:${r.side}:${r.line}`;
+
+function dirtyNote(dirty: number) {
+  if (dirty === 0) return " Não há alterações pendentes.";
+  return (
+    <b className="wt-warn"> {dirty} {dirty === 1 ? "arquivo alterado vai ser perdido" : "arquivos alterados vão ser perdidos"} (faça commit antes se quiser guardar).</b>
+  );
+}
 
 const STATUS_LABEL: Record<ChangedFile["status"], string> = { M: "M", A: "A", D: "D", R: "R", "?": "N", U: "U" };
 const STATUS_TITLE: Record<ChangedFile["status"], string> = {
@@ -13,13 +20,19 @@ const STATUS_TITLE: Record<ChangedFile["status"], string> = {
 };
 
 /** Painel de arquivos alterados no repositório da sessão: diff, comentários por linha e commit. */
-export function ChangesPanel({ cwd, refreshKey, busy, onSendReview, onClose }: {
+export function ChangesPanel({ cwd, refreshKey, busy, onSendReview, onClose, onWorktreeRemoved }: {
   cwd: string;
   refreshKey: string;
   busy: boolean;
   onSendReview: (text: string) => void;
   onClose: () => void;
+  onWorktreeRemoved: (msg: string) => void;
 }) {
+  const [wt, setWt] = useState<WorktreeInfo | null>(null);
+  const [wtAsk, setWtAsk] = useState(false);
+  const [wtBranch, setWtBranch] = useState(true);
+  const [wtBusy, setWtBusy] = useState(false);
+  const [wtErr, setWtErr] = useState("");
   const [repo, setRepo] = useState<RepoState | null>(null);
   const [open, setOpen] = useState<Record<string, FilePatch | "loading">>({});
   const [notes, setNotes] = useState<Record<string, Note>>({});
@@ -35,6 +48,7 @@ export function ChangesPanel({ cwd, refreshKey, busy, onSendReview, onClose }: {
     setLoading(true);
     const st = await repoState(cwd).catch(() => ({ kind: "none" }) as RepoState);
     setRepo(st);
+    setWt(st.kind === "repo" ? await worktreeInfo(cwd).catch(() => null) : null);
     // atualiza os diffs abertos
     if (st.kind === "repo") {
       const next: Record<string, FilePatch | "loading"> = {};
@@ -87,6 +101,19 @@ export function ChangesPanel({ cwd, refreshKey, busy, onSendReview, onClose }: {
 
   const noteList = Object.values(notes);
 
+  const doRemoveWt = async () => {
+    if (!wt) return;
+    setWtBusy(true);
+    setWtErr("");
+    const r = await removeWorktree(wt, { force: wt.dirty > 0, deleteBranch: wtBranch });
+    setWtBusy(false);
+    if (!r.ok) return setWtErr(r.error ?? "Não consegui remover o worktree.");
+    let msg = `Worktree removido: ${wt.path}.`;
+    if (wtBranch && !r.branchKept) msg += ` Branch ${wt.branch} apagada.`;
+    if (r.branchKept) msg += ` A branch ${r.branchKept} foi mantida porque ainda não entrou em nenhuma outra (apague com git branch -D se não precisar).`;
+    onWorktreeRemoved(msg);
+  };
+
   const sendReview = () => {
     const byFile = new Map<string, Note[]>();
     for (const n of noteList) byFile.set(n.path, [...(byFile.get(n.path) ?? []), n]);
@@ -127,6 +154,37 @@ export function ChangesPanel({ cwd, refreshKey, busy, onSendReview, onClose }: {
         <button className="icon-btn" title="Atualizar" onClick={refresh}><RefreshCw size={14} className={loading ? "spin" : ""} /></button>
         <button className="icon-btn" title="Fechar painel" onClick={onClose}><X size={15} /></button>
       </div>
+
+      {wt && (
+        <div className={`wt-bar ${wtAsk ? "ask" : ""}`}>
+          <div className="wt-bar-row">
+            <FolderGit2 size={14} />
+            <span>Worktree <b>{wt.branch}</b></span>
+            <span className="grow" />
+            {!wtAsk && <button className="btn sm" onClick={() => { setWtAsk(true); setWtErr(""); }}><Trash2 size={13} /> Remover</button>}
+          </div>
+          {wtAsk && (
+            <div className="wt-confirm">
+              <p>
+                Apagar a pasta <code>{wt.path}</code>?
+                {dirtyNote(wt.dirty)}
+              </p>
+              <label className="check">
+                <input type="checkbox" checked={wtBranch} onChange={(e) => setWtBranch(e.target.checked)} />
+                <span>
+                  Apagar também a branch <code>{wt.branch}</code>
+                  <small> (só se ela já tiver entrado em outra branch; senão fica guardada)</small>
+                </span>
+              </label>
+              {wtErr && <div className="notice error"><AlertTriangle size={13} /> {wtErr}</div>}
+              <div className="wt-actions">
+                <button className="btn sm" onClick={() => setWtAsk(false)} disabled={wtBusy}>Cancelar</button>
+                <button className="btn sm danger" onClick={doRemoveWt} disabled={wtBusy}>{wtBusy ? "Removendo…" : "Remover worktree"}</button>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
 
       {repo.kind === "none" ? (
         <div className="changes-empty">Essa pasta não é um repositório git.</div>

@@ -699,6 +699,27 @@ pre code { background: none; padding: 0; border-radius: 0; font-size: inherit; }
 .term-tab { white-space: nowrap; flex: none; }
 .term-cwd { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; direction: rtl; }
 
+/* ---------- worktree no painel de alterações ---------- */
+.btn.sm { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; font-size: 12px; }
+.btn.danger { color: var(--red); }
+.btn.danger:not(:disabled):hover { background: #f0707f1a; }
+.wt-bar { border-bottom: 1px solid var(--line); background: var(--panel-2); padding: 8px 12px 8px 14px; font-size: 12.5px; }
+.wt-bar.ask { background: #f0707f0d; }
+.wt-bar-row { display: flex; align-items: center; gap: 8px; color: var(--muted); }
+.wt-bar-row b { color: var(--text); font-family: var(--mono); font-weight: 500; font-size: 12px; }
+.wt-confirm { margin-top: 8px; display: flex; flex-direction: column; gap: 8px; }
+.wt-confirm p { margin: 0; line-height: 1.5; color: var(--text); }
+.wt-confirm code { font-size: 11.5px; word-break: break-all; }
+.wt-warn { color: var(--amber); font-weight: 500; }
+.check { display: flex; align-items: center; gap: 7px; cursor: pointer; color: var(--text); }
+.check small { color: var(--faint); }
+.check input { accent-color: var(--accent); }
+.wt-actions { display: flex; justify-content: flex-end; gap: 6px; }
+.check { align-items: flex-start; }
+.check input { margin-top: 3px; flex: none; }
+.check span { line-height: 1.5; }
+.branch { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
 /* menu de seleção: alinhado à direita quando não cabe; ícone escuro sobre o limão */
 .sel.right .sel-menu { left: auto; right: 0; transform-origin: top right; }
 .sel-opt.hi .sel-ico { color: var(--on-accent); }
