@@ -2,6 +2,8 @@ import { invoke } from "@tauri-apps/api/core";
 import type { FilePatch, Hunk } from "./types";
 import { remoteDe } from "./remote";
 import { ehRemota, rebasear, separar } from "./remote-logic";
+import { comandosDoCommit } from "./commit-logic";
+import { juntarPasta } from "./projeto-logic";
 
 type Out = { code: number; stdout: string; stderr: string };
 
@@ -28,9 +30,9 @@ export async function repoState(cwd: string): Promise<RepoState> {
   if (!top || top.code !== 0) return { kind: "none" };
   const root = rebasear(cwd, top.stdout.trim().replace(/\\/g, "/"));
   const [st, br, num, ahead] = await Promise.all([
-    git(root, ["status", "--porcelain=v1", "-uall"]),
+    git(root, ["-c", "core.quotepath=false", "status", "--porcelain=v1", "-uall"]),
     git(root, ["rev-parse", "--abbrev-ref", "HEAD"]),
-    git(root, ["diff", "HEAD", "--numstat"]),
+    git(root, ["-c", "core.quotepath=false", "diff", "HEAD", "--numstat"]),
     git(root, ["rev-list", "--count", "@{upstream}..HEAD"]),
   ]);
   const hasHead = br.code === 0 && br.stdout.trim() !== "HEAD";
@@ -97,6 +99,27 @@ export async function commitAll(root: string, message: string): Promise<Out> {
   const add = await git(root, ["add", "-A"]);
   if (add.code !== 0) return add;
   return git(root, ["commit", "-m", message]);
+}
+
+/** Commit só destes arquivos; o resto fica como está. */
+export async function commitArquivos(root: string, message: string, arquivos: ChangedFile[]): Promise<Out> {
+  let r: Out = { code: 1, stdout: "", stderr: "Nenhum arquivo marcado." };
+  for (const args of comandosDoCommit(arquivos, message)) {
+    r = await git(root, args);
+    if (r.code !== 0) break;
+  }
+  return r;
+}
+
+/** Pasta nova com `git init` e um commit vazio (sem ele não dá para criar worktree). */
+export async function criarProjeto(pai: string, nome: string): Promise<{ ok: true; path: string; aviso?: string } | { ok: false; error: string }> {
+  const path = juntarPasta(pai, nome);
+  const existe = await git(path, ["--version"]).then((r) => r.code === 0).catch(() => false);
+  if (existe) return { ok: false, error: "Já existe uma pasta com esse nome. Escolha outro, ou abra-a em Nova sessão." };
+  const init = await git(pai, ["init", "-q", nome]);
+  if (init.code !== 0) return { ok: false, error: (init.stderr || init.stdout).trim() };
+  const c = await git(path, ["commit", "--allow-empty", "-q", "-m", "início do projeto"]);
+  return { ok: true, path, aviso: c.code === 0 ? undefined : "Projeto criado, mas sem o primeiro commit (confira user.name e user.email no git). Sem ele não há worktree." };
 }
 
 /** Cria um worktree novo numa branch nova, ao lado do repositório (pasta <repo>.worktrees/<nome>). */

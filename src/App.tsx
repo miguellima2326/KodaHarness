@@ -25,6 +25,7 @@ import { ChangesPanel } from "./components/Changes";
 import { Sidebar, projectName } from "./components/Sidebar";
 import { MessageItem, Markdown, GrupoDeAcoes } from "./components/Message";
 import { agrupar } from "./acoes-logic";
+import { NewProject } from "./components/NewProject";
 import { Composer } from "./components/Composer";
 import { NewSession, type NewSessionOpts } from "./components/NewSession";
 import { SettingsView } from "./components/Settings";
@@ -95,6 +96,9 @@ export default function App() {
   const viewRef = useRef<View>("chat");
   viewRef.current = view;
   const [showNew, setShowNew] = useState(false);
+  const [pastaNova, setPastaNova] = useState<string>();
+  const [showProjeto, setShowProjeto] = useState(false);
+  const novaSessao = useCallback((pasta?: string) => { setPastaNova(pasta); setShowNew(true); }, []);
   // Comparações (specs/007).
   const [comparacoes, setComparacoes] = useState<Comparacao[]>(listarComparacoes);
   const [cmpSel, setCmpSel] = useState<string | null>(null);
@@ -337,7 +341,7 @@ export default function App() {
   useEffect(() => {
     const k = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === "n") { e.preventDefault(); setShowNewCmp(true); }
-      else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "n") { e.preventDefault(); setShowNew(true); }
+      else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "n") { e.preventDefault(); novaSessao(); }
       if ((e.ctrlKey || e.metaKey) && e.key === ",") { e.preventDefault(); setView("settings"); }
     };
     window.addEventListener("keydown", k);
@@ -688,7 +692,7 @@ export default function App() {
     <div className="app">
       <Sidebar
         sessions={sessions} selected={selected} home={home} usos={usos} view={view}
-        onSelect={select} onNew={() => setShowNew(true)} onRefresh={() => { refresh(); loadStored(); }}
+        onSelect={select} onNew={novaSessao} onNovoProjeto={() => setShowProjeto(true)} onRefresh={() => { refresh(); loadStored(); }}
         onView={(v) => setView(view === v ? "chat" : v)}
         comparacoes={comparacoes} cmpSel={view === "compare" ? cmpSel : null}
         onNewCmp={() => setShowNewCmp(true)} onCmp={(id) => { setCmpSel(id); setView("compare"); }}
@@ -743,12 +747,22 @@ export default function App() {
             <KodaFace estado="pronto" size={72} />
             <h2>Escolha uma sessão ou crie uma nova</h2>
             <p>Claude, Codex, Antigravity e OpenCode no mesmo lugar, quantas sessões quiser em paralelo.</p>
-            <button className="btn primary" onClick={() => setShowNew(true)}><Plus size={15} /> Nova sessão</button>
+            <button className="btn primary" onClick={() => novaSessao()}><Plus size={15} /> Nova sessão</button>
             <span className="kbd-hint"><kbd>Ctrl</kbd>+<kbd>N</kbd> nova sessão · <kbd>Ctrl</kbd>+<kbd>,</kbd> configurações</span>
           </div>
         )}
       </main>
-      {showNew && <NewSession home={home} sessoes={sessions} onCreate={(o) => { create(o); }} onAbrirSessao={(id) => { setShowNew(false); select(id); }} onClose={() => setShowNew(false)} />}
+      {showProjeto && (
+        <NewProject pai={localStorage.getItem("koda.projetos.pai") || home} onClose={() => setShowProjeto(false)}
+          onCriado={(pasta, aviso) => {
+            updateSettings((x) => ({ ...x, sidebar: { ...(x.sidebar ?? {}), projetos: [...new Set([...(x.sidebar?.projetos ?? []), pasta])] } }));
+            localStorage.setItem("koda.projetos.pai", pasta.slice(0, pasta.lastIndexOf("/")));
+            setShowProjeto(false);
+            if (aviso) setCmpAviso({ tone: "error", text: aviso });
+            novaSessao(pasta);
+          }} />
+      )}
+      {showNew && <NewSession key={pastaNova ?? ""} pasta={pastaNova} onNovoProjeto={() => { setShowNew(false); setShowProjeto(true); }} home={home} sessoes={sessions} onCreate={(o) => { create(o); }} onAbrirSessao={(id) => { setShowNew(false); select(id); }} onClose={() => setShowNew(false)} />}
       {showNewCmp && (
         <NewCompare home={home} cwdInicial={selected ? store.current.get(selected)?.cwd : undefined}
           onCreate={comparar} onClose={() => setShowNewCmp(false)} onAgentes={() => { setShowNewCmp(false); setView("setup"); }} />

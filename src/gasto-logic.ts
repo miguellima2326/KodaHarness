@@ -6,6 +6,8 @@
  * acumulados pelo processo, e zeram quando o processo reinicia (retomar a sessão).
  */
 
+import { raizDoProjeto } from "./projeto-logic.ts";
+
 export type Gasto = {
   entrada: number;
   saida: number;
@@ -25,6 +27,8 @@ export type Gasto = {
   turnos: number;
   ultimo?: { tokens: number; custo?: number };
   em: number;
+  /** Antigravity: totais já contados (ele informa o acumulado da conversa). */
+  agy?: { entrada: number; saida: number; cacheLido: number; raciocinio: number };
 };
 
 export const vazio = (): Gasto => ({ entrada: 0, saida: 0, cacheLido: 0, cacheCriado: 0, raciocinio: 0, turnos: 0, em: 0 });
@@ -98,6 +102,21 @@ export function promptAcp(g0: Gasto | undefined, u: any, agora = Date.now()): Ga
     g.ultimo = { tokens: n(u.totalTokens) || totalTokens(t) };
   }
   g.turnos += 1;
+  g.em = agora;
+  return g;
+}
+
+/** Antigravity: `result.usage` é o acumulado da conversa, mesmo depois de reiniciar (verificado). Soma a diferença. */
+export function somarAgy(g0: Gasto | undefined, u: any, agora = Date.now()): Gasto {
+  const g = { ...(g0 ?? vazio()) };
+  const agy = { entrada: n(u?.input_tokens), saida: n(u?.output_tokens), cacheLido: n(u?.cache_read_tokens), raciocinio: n(u?.thinking_tokens) };
+  const antes = g.agy && g.agy.entrada <= agy.entrada && g.agy.saida <= agy.saida ? g.agy : { entrada: 0, saida: 0, cacheLido: 0, raciocinio: 0 };
+  const t = { entrada: agy.entrada - antes.entrada, saida: agy.saida - antes.saida, cacheLido: Math.max(0, agy.cacheLido - antes.cacheLido), cacheCriado: 0 };
+  g.entrada += t.entrada; g.saida += t.saida; g.cacheLido += t.cacheLido;
+  g.raciocinio += Math.max(0, agy.raciocinio - antes.raciocinio);
+  g.agy = agy;
+  g.turnos += 1;
+  g.ultimo = { tokens: totalTokens(t) };
   g.em = agora;
   return g;
 }
@@ -186,7 +205,7 @@ export function visao(reg: Registro, dias: number, agora = Date.now()): Visao {
     const [d, agente, projeto] = k.split("|");
     if (d < desde) continue;
     soma(porAgente, agente, v.t, v.c);
-    soma(porProjeto, projeto, v.t, v.c);
+    soma(porProjeto, raizDoProjeto(projeto), v.t, v.c);
     const e = (dia[d] ??= { tokens: 0, custo: 0 });
     e.tokens += v.t; e.custo += v.c;
     total.tokens += v.t; total.custo += v.c; total.temCusto ||= v.c > 0;

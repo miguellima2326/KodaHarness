@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { ChevronRight, ChevronDown, RefreshCw, GitBranch, GitCommitHorizontal, Send, X, MessageSquare, Check, FolderGit2, Trash2, AlertTriangle } from "lucide-react";
 import type { FilePatch } from "../types";
 import { limparWorktree } from "../worktree";
-import { commitAll, fileDiff, removeWorktree, repoState, worktreeInfo, type ChangedFile, type RepoState, type WorktreeInfo } from "../git";
+import { commitAll, commitArquivos, fileDiff, removeWorktree, repoState, worktreeInfo, type ChangedFile, type RepoState, type WorktreeInfo } from "../git";
 import { DiffView, type LineRef } from "./Code";
 import { GithubBar } from "./GithubBar";
 import type { IssueVinculada } from "../issue-logic";
@@ -44,6 +44,8 @@ export function ChangesPanel({ cwd, title, issue, refreshKey, busy, onSendReview
   const [editing, setEditing] = useState<string | null>(null);
   const [draft, setDraft] = useState("");
   const [msg, setMsg] = useState("");
+  // Desmarcados ficam de fora do commit (o padrão é entrar tudo).
+  const [fora, setFora] = useState<Set<string>>(new Set());
   const [toast, setToast] = useState<{ ok: boolean; text: string } | null>(null);
   const [loading, setLoading] = useState(false);
   const openRef = useRef(open);
@@ -139,15 +141,21 @@ export function ChangesPanel({ cwd, title, issue, refreshKey, busy, onSendReview
 
   const doCommit = async () => {
     if (repo.kind !== "repo" || !msg.trim()) return;
-    const r = await commitAll(repo.root, msg.trim());
+    const marcados = repo.files.filter((f) => !fora.has(f.path));
+    if (!marcados.length) return;
+    const r = marcados.length === repo.files.length ? await commitAll(repo.root, msg.trim()) : await commitArquivos(repo.root, msg.trim(), marcados);
     if (r.code === 0) {
       setToast({ ok: true, text: r.stdout.split("\n")[0] || "Commit feito." });
       setMsg("");
       setOpen({});
+      setFora(new Set());
     } else setToast({ ok: false, text: (r.stderr || r.stdout).trim().split("\n").slice(-2).join(" ") });
     setTimeout(() => setToast(null), 5000);
     refresh();
   };
+
+  const nMarcados = repo.kind === "repo" ? repo.files.filter((f) => !fora.has(f.path)).length : 0;
+  const marcar = (path: string, sim: boolean) => setFora((a) => { const n = new Set(a); if (sim) n.delete(path); else n.add(path); return n; });
 
   const total = repo.kind === "repo"
     ? repo.files.reduce((a, f) => ({ add: a.add + f.added, del: a.del + f.removed }), { add: 0, del: 0 })
@@ -210,6 +218,8 @@ export function ChangesPanel({ cwd, title, issue, refreshKey, busy, onSendReview
       ) : (
         <>
           <div className="changes-sum">
+            <input type="checkbox" className="cfile-marca" title="Marcar todos" checked={nMarcados === repo.files.length}
+              onChange={(e) => setFora(e.target.checked ? new Set() : new Set(repo.files.map((f) => f.path)))} />
             {repo.files.length} {repo.files.length === 1 ? "arquivo" : "arquivos"}
             {total.add > 0 && <span className="diff2-add">+{total.add}</span>}
             {total.del > 0 && <span className="diff2-del">−{total.del}</span>}
@@ -224,6 +234,8 @@ export function ChangesPanel({ cwd, title, issue, refreshKey, busy, onSendReview
               const count = noteList.filter((n) => n.path === `${repo.root}/${f.path}`).length;
               return (
                 <div key={f.path} className="cfile">
+                  <div className="cfile-linha">
+                  <input type="checkbox" className="cfile-marca" title="Entra no commit" checked={!fora.has(f.path)} onChange={(e) => marcar(f.path, e.target.checked)} />
                   <button className="cfile-row" onClick={() => toggle(f)} title={f.from ? `${f.from} → ${f.path}` : f.path}>
                     {p ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
                     <span className={`cstat s-${STATUS_LABEL[f.status]}`} title={STATUS_TITLE[f.status]}>{STATUS_LABEL[f.status]}</span>
@@ -234,6 +246,7 @@ export function ChangesPanel({ cwd, title, issue, refreshKey, busy, onSendReview
                     {f.added > 0 && <span className="diff2-add">+{f.added}</span>}
                     {f.removed > 0 && <span className="diff2-del">−{f.removed}</span>}
                   </button>
+                  </div>
                   {p === "loading" && <div className="cfile-loading">Carregando diff…</div>}
                   {p && p !== "loading" && (
                     p.hunks.length === 0 ? <div className="cfile-loading">Sem diff de texto (arquivo binário ou apagado).</div> : (
@@ -297,8 +310,8 @@ export function ChangesPanel({ cwd, title, issue, refreshKey, busy, onSendReview
             onChange={(e) => setMsg(e.target.value)}
             onKeyDown={(e) => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) doCommit(); }}
           />
-          <button className="btn primary" disabled={!msg.trim()} onClick={doCommit} title="git add -A && git commit">
-            <GitCommitHorizontal size={14} /> Commit de tudo
+          <button className="btn primary" disabled={!msg.trim() || !nMarcados} onClick={doCommit} title="Commit dos arquivos marcados">
+            <GitCommitHorizontal size={14} /> {nMarcados === repo.files.length ? "Commit de tudo" : `Commit de ${nMarcados}`}
           </button>
         </div>
       )}

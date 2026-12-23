@@ -21,7 +21,7 @@ export interface Settings {
   /** Tipos de aviso, som e tempo mínimo (specs/004). `notifications` continua como chave geral. */
   notify?: Partial<PrefsAviso>;
   /** Barra lateral (specs/005): período em dias (0 = tudo), projetos fixados e escondidos (pela pasta). */
-  sidebar?: { dias?: number; fixados?: string[]; escondidos?: string[] };
+  sidebar?: { dias?: number; fixados?: string[]; escondidos?: string[]; projetos?: string[] };
   /** Preparação do worktree por repositório (specs/006), quando não há `.koda/worktree.json`. */
   preparacoes?: Record<string, Preparacao>;
   showThinking: boolean;
