@@ -70,8 +70,12 @@ Ao soltar o mouse com texto selecionado na conversa, o texto é copiado e um avi
 Um **ícone do Koda solto na tela**, por cima dos outros programas, ligado por um botão no topo da barra lateral (ou Ctrl+Shift+O) e lembrado entre aberturas:
 
 - **arrastar** move o ícone para qualquer lugar da tela;
-- **clicar** abre (ou fecha) uma telinha, sem precisar abrir o Koda, com as sessões **trabalhando** e as **esperando você**: motor, nome e o que está fazendo agora (ex.: "rodando `npm test`");
-- o ícone mostra **quantas** estão rodando, em âmbar quando alguma espera você;
+- **clicar** abre (ou fecha) uma telinha, sem precisar abrir o Koda, que mostra o estado de cada sessão:
+  - **Aprovar** (com o comando ou arquivo) e **Responder** (com a pergunta), no topo e em destaque;
+  - **Deu erro**;
+  - **Trabalhando** (ex.: "rodando `npm test`", "2 na fila", "preparando o worktree");
+  - **Terminou** e você ainda não viu (some quando você abre a sessão);
+- o ícone mostra um número: em âmbar, **quantas esperam você**; senão, quantas estão na telinha;
 - clicar numa linha da telinha traz o Koda para a sessão.
 
 O Koda precisa estar aberto (pode estar minimizado). No Linux com Wayland o sistema não deixa um programa ficar por cima nem escolher a posição sozinho; no Windows funciona completo. Fora desta spec: servidores/terminais e tarefas em segundo plano.

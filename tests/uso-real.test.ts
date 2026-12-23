@@ -44,14 +44,23 @@ test("nome e cor: valem pelo id do agente e somem quando vazios", () => {
   assert.deepEqual(lerMarcas("lixo"), {});
 });
 
-test("painel: só quem trabalha ou espera, com o que faz agora", () => {
-  const base = { streaming: "", engine: "claude" as const };
-  const rodando = { ...base, localId: "a", title: "B", status: "running" as const, items: [{ kind: "tool" as const, id: "1", name: "Bash", input: { command: "npm test" } }] };
-  const esperando = { ...base, localId: "b", title: "Z", status: "waiting" as const, items: [{ kind: "permission" as const, requestId: "1", toolName: "Bash", input: {}, canAlways: false }] };
-  const parada = { ...base, localId: "c", title: "C", status: "idle" as const, items: [] };
-  const l = linhasDoPainel([rodando, parada, esperando] as any);
-  assert.deepEqual(l.map((x) => x.id), ["b", "a"]);
-  assert.equal(l[0].fazendo, "esperando permissão: Bash");
-  assert.equal(l[1].fazendo, "rodando npm test");
-  assert.equal(atividade({ items: [], status: "running", streaming: "" }), "pensando");
+test("painel: diz se é para aprovar, responder, se trabalha ou se terminou", () => {
+  const base = { streaming: "", engine: "claude" as const, unread: false };
+  const s = (localId: string, resto: object) => ({ ...base, localId, title: localId, status: "idle", items: [], ...resto });
+  const l = linhasDoPainel([
+    s("parada", {}),
+    s("trab", { status: "running", items: [{ kind: "tool", id: "1", name: "Bash", input: { command: "npm test" } }], fila: [{}] }),
+    s("perm", { status: "waiting", items: [{ kind: "permission", requestId: "1", toolName: "Bash", input: { command: "git push" }, canAlways: false }] }),
+    s("perg", { status: "waiting", items: [{ kind: "permission", requestId: "2", toolName: "AskUserQuestion", input: { questions: [{ question: "Qual cor?", options: [] }] }, canAlways: false }] }),
+    s("fim", { unread: true, items: [{ kind: "text", text: "Pronto, corrigi." }] }),
+    s("falha", { unread: true, items: [{ kind: "notice", tone: "error", text: "caiu" }] }),
+  ] as any);
+  assert.deepEqual(l.map((x) => [x.id, x.estado, x.fazendo]), [
+    ["perm", "aprovar", "git push"],
+    ["perg", "responder", "Qual cor?"],
+    ["falha", "erro", "caiu"],
+    ["trab", "trabalhando", "rodando npm test · 1 na fila"],
+    ["fim", "terminou", "Pronto, corrigi."],
+  ]);
+  assert.equal(atividade({ items: [], streaming: "" }), "pensando");
 });

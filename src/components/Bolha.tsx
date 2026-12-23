@@ -2,6 +2,7 @@ import { useEffect, useRef } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { useRodando } from "../rodando";
+import { precisaDeVoce } from "../painel-logic";
 import "../settings"; // cor de destaque
 import "../App.css";
 
@@ -20,10 +21,12 @@ export function Bolha() {
     }).then((f) => (parar = f)).catch(() => {});
     return () => parar?.();
   }, []);
-  const esperando = linhas.some((l) => l.esperando);
+  const voce = linhas.filter(precisaDeVoce).length;
+  const ativas = linhas.filter((l) => l.estado === "trabalhando").length;
+  const resumo = [voce && `${voce} esperando você`, ativas && `${ativas} trabalhando`, linhas.length - voce - ativas && `${linhas.length - voce - ativas} para ver`].filter(Boolean).join(" · ");
   return (
     <div
-      className="bolha" title={linhas.length ? `${linhas.length} rodando — clique para ver` : "Nada rodando. Arraste para mover."}
+      className="bolha" title={resumo ? `${resumo} — clique para ver` : "Nada rodando. Arraste para mover."}
       onMouseDown={(e) => { if (e.button === 0) inicio.current = { x: e.screenX, y: e.screenY }; }}
       onMouseMove={(e) => {
         const i = inicio.current;
@@ -34,7 +37,7 @@ export function Bolha() {
       onMouseUp={() => { if (inicio.current) invoke("alternar_painel").catch(() => {}); inicio.current = null; }}
     >
       <img src="/koda.svg" alt="Koda" />
-      {linhas.length > 0 && <span className={`bolha-num ${esperando ? "esperando" : ""}`}>{linhas.length}</span>}
+      {linhas.length > 0 && <span className={`bolha-num ${voce ? "esperando" : ""}`}>{voce || linhas.length}</span>}
     </div>
   );
 }
