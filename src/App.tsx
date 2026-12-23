@@ -77,8 +77,8 @@ function fromMeta(m: SessionMeta): Session {
 
 /** O que gravamos em disco para motores sem histórico legível. */
 function toStored(s: Session) {
-  const { streaming, thinkBuf, live, status, unread, dynModels, dynModes, turnStartMs, prep, fila, cor, ...rest } = s;
-  void streaming; void thinkBuf; void live; void status; void unread; void dynModels; void dynModes; void turnStartMs; void prep; void fila; void cor;
+  const { streaming, thinkBuf, live, status, unread, dynModels, dynModes, turnStartMs, prep, fila, cor, nova, ...rest } = s;
+  void streaming; void thinkBuf; void live; void status; void unread; void dynModels; void dynModes; void turnStartMs; void prep; void fila; void cor; void nova;
   return rest;
 }
 
@@ -377,7 +377,7 @@ export default function App() {
         opts: { localId: id, program, args, cwd: s.cwd, env: parseEnv(cfg.env, homeRef.current) },
       });
     }
-    patch(id, (x) => ({ ...x, live: true }));
+    patch(id, (x) => ({ ...x, live: true, nova: undefined }));
     adapter.onStarted?.(store.current.get(id)!, ctxFor(id));
   }, [patch, ctxFor]);
 
@@ -497,7 +497,7 @@ export default function App() {
       title: o.issue ? tituloDaSessao(o.issue.vinculada.numero, o.issue.vinculada.titulo) : "Nova sessão",
       issue: o.issue?.vinculada, rascunho: o.issue?.mensagem,
       streaming: "", thinkBuf: "", status: "idle", live: false, loaded: true,
-      model: o.model, permissionMode: o.permissionMode, unread: false,
+      model: o.model, permissionMode: o.permissionMode, unread: false, nova: true,
     });
     commit();
     if (navegar) {

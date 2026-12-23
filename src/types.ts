@@ -64,6 +64,8 @@ export interface Session {
   permissionMode: string;
   unread: boolean;
   fila?: NaFila[];
+  /** Criada agora e o agente ainda não subiu: já aparece em "Ativas". */
+  nova?: boolean;
   /** Cor escolhida à mão (só na tela; ver sessoes-logic). */
   cor?: string;
   /** Quando o turno atual começou (para "não avisar tarefas rápidas"). */
