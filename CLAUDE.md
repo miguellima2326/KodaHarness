@@ -31,5 +31,7 @@ App desktop (Tauri 2 + React + Rust) para várias sessões de agentes de código
 - Perguntas com opções (AskUserQuestion): `src/pergunta-logic.ts` (puro, testado) + `QuestionCard` em `components/Message.tsx`; a resposta vai como permissão concedida com `answers` { pergunta → "A, B" } no `updatedInput` (verificado ao vivo)
 - Caixa de mensagem (specs/013): `src/envio-logic.ts` (puro, testado) + `rascunhos.ts`, `anexar.ts`; fila em `Session.fila`, entregue no fim do turno (`proximaDaFila`). `/clear` chega como `conversation_reset`
 - Nome/cor de sessão: `sessoes-logic.ts`, aplicados só na cópia que vai para a tela (`commit`)
+- Conversa: `acoes-logic.ts` agrupa ações seguidas. Seletores: `components/Select.tsx` abre no `<body>` (`lista-logic.ts`). Modelos do agy/OpenCode: `modelos.ts`
+- O agy sem terminal nega sozinho e responde `SUCCESS` com `denied_actions`: vira aviso (`avisoNegadoAgy`)
 - Janelas flutuantes: rótulos `bolha` e `painel` (main.tsx escolhe pelo rótulo), estado em `painel-logic.ts`, Rust em `src-tauri/src/anexos.rs`
 - Rodar: `pnpm tauri dev`

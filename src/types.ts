@@ -26,7 +26,7 @@ export type Item =
       raw?: any; // dados do protocolo para responder (sugestões / opções)
       resolved?: "allow" | "always" | "deny";
       /** Respondido fora da conversa (specs/010). */
-      via?: "aviso" | "fila";
+      via?: "aviso" | "fila" | "telinha";
       /** Respostas dadas a uma pergunta com opções (specs/012). */
       respostas?: Record<string, string>;
     };

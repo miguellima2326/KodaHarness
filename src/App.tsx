@@ -41,7 +41,7 @@ import { pastaParaExibir, remoteDe, rotuloDaPasta } from "./remote";
 import { programaRemoto, separar, tipoDoErro } from "./remote-logic";
 import { AgentsSetup } from "./components/AgentsSetup";
 import { verificarAgentes } from "./agents";
-import { carregarModelosAgy } from "./modelos";
+import { carregarModelos } from "./modelos";
 import { classificar, deveAvisar, montarAviso, pendencias, prefsDe, type EventoBruto } from "./notify-logic";
 import { avisar, mostrarNumero, ouvirAcoes, ouvirCliques } from "./notify";
 import { botoesDoAviso, chaveDoPedido, lerChave, pendentes, riscoDoPedido } from "./aprovar-logic";
@@ -50,7 +50,7 @@ import { miniatura } from "./anexar";
 import { lerMarcas, marcaDe, marcar, type Marca, type Marcas } from "./sessoes-logic";
 import { MenuSessao } from "./components/MenuSessao";
 import { linhasDoPainel } from "./painel-logic";
-import { alternarBolha, bolhaLigada, mostrarBolha } from "./rodando";
+import { alternarBolha } from "./rodando";
 import "./App.css";
 
 type View = "chat" | "settings" | "extensions" | "setup" | "compare" | "uso" | "specs";
@@ -269,7 +269,7 @@ export default function App() {
     invoke<string>("home_dir").then((h) => {
       setHome(h); homeRef.current = h;
       // Modelos do Antigravity: o seletor só tinha "Padrão".
-      carregarModelosAgy(h).then((ok) => { if (ok) commit(); }).catch(() => {});
+      carregarModelos(h).then((ok) => { if (ok) commit(); }).catch(() => {});
       // Primeira vez sem nenhum agente pronto: abre "Agentes prontos?" (specs/003, FR-002).
       if (!localStorage.getItem("koda.setupVisto"))
         verificarAgentes("local", h)
@@ -524,7 +524,8 @@ export default function App() {
     if (!wt.ok) { marcar((x) => ({ ...x, erro: `Não consegui criar o worktree: ${wt.error}` })); return; }
     marcar((x) => ({ ...x, cwd: wt.path, branch: wt.branch }));
     const prep = await carregarPreparacao(c.raiz).catch(() => null);
-    const temPrep = !!prep && (prep.prep.preparar !== "" || prep.prep.copiar.length > 0);
+    // Só o preparo que a pessoa confirmou (salvo no Koda ou no repositório); o sugerido nunca roda sozinho.
+    const temPrep = !!prep && prep.origem !== "sugerida" && (prep.prep.preparar !== "" || prep.prep.copiar.length > 0);
     const cfg = getSettings().engines[p.engine];
     const id = create({
       engine: p.engine, cwd: wt.path, model: p.model || cfg.defaultModel, permissionMode: cfg.defaultMode, branch: wt.branch,
@@ -576,7 +577,7 @@ export default function App() {
     for (const p of c.participantes) if (!p.espera) lancar(c, p);
   }, [lancar]);
 
-  const answer = useCallback((id: string, requestId: string, choice: "allow" | "always" | "deny", via?: "aviso" | "fila", respostas?: Record<string, string>) => {
+  const answer = useCallback((id: string, requestId: string, choice: "allow" | "always" | "deny", via?: "aviso" | "fila" | "telinha", respostas?: Record<string, string>) => {
     const s = store.current.get(id);
     const item = s?.items.find((i) => i.kind === "permission" && i.requestId === requestId);
     if (!s || !item || item.kind !== "permission" || item.resolved) return;
@@ -654,15 +655,25 @@ export default function App() {
   }, [patch]);
 
   // Painel flutuante (specs/013, História 7): manda o que está rodando quando muda.
-  const painel = useMemo(() => JSON.stringify(linhasDoPainel(sessions)), [sessions]);
+  const painel = useMemo(() => JSON.stringify(linhasDoPainel(sessions, (c) => { try { return remoteDe(c).path; } catch { return c; } })), [sessions]);
   const painelRef = useRef(painel);
   painelRef.current = painel;
   useEffect(() => { emit("painel-estado", JSON.parse(painel)).catch(() => {}); }, [painel]);
   useEffect(() => {
     const a = listen("painel-pronto", () => { emit("painel-estado", JSON.parse(painelRef.current)).catch(() => {}); });
     const b = listen<string>("painel-abrir", ({ payload }) => { invoke("focus_main").catch(() => {}); select(payload); });
-    return () => { a.then((f) => f()); b.then((f) => f()); };
-  }, [select]);
+    // Permitir/Negar pela telinha: confere de novo aqui (pedido ainda aberto e não arriscado).
+    const c = listen<{ id: string; requestId: string; escolha: "allow" | "deny" }>("painel-responder", ({ payload }) => {
+      const s = store.current.get(payload.id);
+      const item = s?.items.find((i) => i.kind === "permission" && i.requestId === payload.requestId);
+      if (!s || item?.kind !== "permission" || item.resolved) return;
+      let pasta = s.cwd;
+      try { pasta = remoteDe(s.cwd).path; } catch { /* usa como está */ }
+      if (payload.escolha === "allow" && riscoDoPedido(item.toolName, item.input, pasta)) return;
+      answer(payload.id, payload.requestId, payload.escolha, "telinha");
+    });
+    return () => { a.then((f) => f()); b.then((f) => f()); c.then((f) => f()); };
+  }, [select, answer]);
   useEffect(() => {
     const k = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === "o") { e.preventDefault(); alternarBolha(); }
@@ -670,8 +681,6 @@ export default function App() {
     window.addEventListener("keydown", k);
     return () => window.removeEventListener("keydown", k);
   }, []);
-  // Ícone ligado da última vez: volta ao abrir o Koda.
-  useEffect(() => { if (bolhaLigada()) mostrarBolha(true).catch(() => {}); }, []);
 
   const current = sessions.find((s) => s.localId === selected);
 
@@ -948,8 +957,8 @@ function Chat({
           <div className="chat-sub">
             <EngineBadge engine={s.engine} size={13} /> {adapterOf(s.engine).label} <span className="sep">·</span>
             {rotuloDaPasta(s.cwd) && <><span className="mach-tag"><Server size={11} /> {rotuloDaPasta(s.cwd)}</span></>}
-            <FolderOpen size={12} /> {pastaParaExibir(s.cwd, home)}
-            {s.branch && <><GitBranch size={12} /> {s.branch}</>}
+            <FolderOpen size={12} /> <span className="corta" title={pastaParaExibir(s.cwd, home)}>{pastaParaExibir(s.cwd, home).replace(/^.*[\\/]([^\\/]+[\\/][^\\/]+)$/, "…/$1")}</span>
+            {s.branch && <><GitBranch size={12} /> <span className="corta" title={s.branch}>{s.branch}</span></>}
           </div>
         </div>
         <button className="icon-btn" title="Nome e cor da sessão" onClick={() => setEditarSessao(true)}><Pencil size={14} /></button>

@@ -62,5 +62,9 @@ test("painel: diz se é para aprovar, responder, se trabalha ou se terminou", ()
     ["trab", "trabalhando", "rodando npm test · 1 na fila"],
     ["fim", "terminou", "Pronto, corrigi."],
   ]);
+  assert.deepEqual(l[0].pedido, { requestId: "1", risco: null });
+  const arriscado = linhasDoPainel([s("x", { status: "waiting", items: [{ kind: "permission", requestId: "9", toolName: "Bash", input: { command: "rm -rf build" }, canAlways: false }] })] as any);
+  assert.equal(arriscado[0].fazendo, "rm -rf build");
+  assert.ok(arriscado[0].pedido?.risco);
   assert.equal(atividade({ items: [], streaming: "" }), "pensando");
 });
