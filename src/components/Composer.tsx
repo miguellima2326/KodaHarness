@@ -1,27 +1,107 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ArrowUp, Square, Slash } from "lucide-react";
+import { ArrowUp, Square, Slash, Paperclip, X, FileText, Folder, ClipboardList } from "lucide-react";
+import { getCurrentWebview } from "@tauri-apps/api/webview";
+import { open } from "@tauri-apps/plugin-dialog";
 import type { Session, SlashCommand } from "../types";
 import { adapterOf, modeOptions, modelOptions } from "../engines";
 import { cachedCommands } from "../settings";
 import { Select } from "./Select";
 import { EngineBadge } from "./EngineBadge";
+import { ehColagemGrande, marcadorDe, vazio, type Anexo, type Rascunho } from "../envio-logic";
+import { guardarRascunho, lerRascunho, temRascunho } from "../rascunhos";
+import { anexoColado, anexoDoCaminho } from "../anexar";
 
 export function Composer({
   s, onSend, onInterrupt, onOption,
 }: {
   s: Session;
-  onSend: (t: string) => void;
+  /** Devolve um erro quando a mensagem não pôde ser enviada (o rascunho fica). */
+  onSend: (r: Rascunho) => string | void;
   onInterrupt: () => void;
   onOption: (k: "model" | "permissionMode", v: string) => void;
 }) {
-  const [text, setText] = useState(s.rascunho ?? "");
+  const [r, setR] = useState<Rascunho>(() =>
+    temRascunho(s.localId) ? lerRascunho(s.localId) : { texto: s.rascunho ?? "", colados: [], anexos: [] });
+  // Sempre a versão mais nova: anexos chegam de leituras assíncronas.
+  const atual = useRef(r);
+  const mudar = (f: (x: Rascunho) => Rascunho) => {
+    const n = f(atual.current);
+    atual.current = n;
+    guardarRascunho(s.localId, n);
+    setR(n);
+  };
+  const text = r.texto;
+  const setText = (texto: string) => mudar((x) => ({ ...x, texto }));
+  const [erro, setErro] = useState("");
+  const [sobre, setSobre] = useState(false);
+  const [editando, setEditando] = useState<number | null>(null);
   const [hi, setHi] = useState(0);
   const [dismissed, setDismissed] = useState(false);
   const ta = useRef<HTMLTextAreaElement>(null);
   const busy = s.status !== "idle";
   const adapter = adapterOf(s.engine);
 
-  useEffect(() => { ta.current?.focus(); }, [s.localId]);
+  useEffect(() => { ta.current?.focus(); setTimeout(() => resize()); }, [s.localId]);
+
+  const juntar = (novos: Anexo[]) => mudar((x) => ({ ...x, anexos: [...x.anexos, ...novos.filter((n) => !x.anexos.some((a) => a.caminho && a.caminho === n.caminho))] }));
+  const anexarCaminhos = async (caminhos: string[]) => {
+    setErro("");
+    for (const c of caminhos) {
+      try { juntar([await anexoDoCaminho(c)]); } catch (e) { setErro(`Não consegui anexar ${c}: ${e}`); }
+    }
+    ta.current?.focus();
+  };
+
+  // Arrastar arquivos do computador para qualquer parte da janela (specs/013, História 3).
+  useEffect(() => {
+    let vivo = true;
+    let parar: (() => void) | undefined;
+    getCurrentWebview().onDragDropEvent(({ payload }) => {
+      if (!vivo) return;
+      if (payload.type === "enter") setSobre(payload.paths.length > 0);
+      else if (payload.type === "leave") setSobre(false);
+      else if (payload.type === "drop") { setSobre(false); anexarCaminhos(payload.paths); }
+    }).then((f) => { if (vivo) parar = f; else f(); }).catch(() => {});
+    return () => { vivo = false; parar?.(); };
+  }, [s.localId]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const escolherArquivos = async () => {
+    const x = await open({ multiple: true, title: "Anexar arquivos" }).catch(() => null);
+    if (x) anexarCaminhos(Array.isArray(x) ? x : [x]);
+  };
+
+  const colar = (e: React.ClipboardEvent<HTMLTextAreaElement>) => {
+    const imagens = [...e.clipboardData.items].filter((i) => i.kind === "file" && i.type.startsWith("image/")).map((i) => i.getAsFile()).filter((f): f is File => !!f);
+    if (imagens.length) {
+      e.preventDefault();
+      setErro("");
+      for (const f of imagens) anexoColado(f).then((a) => juntar([a])).catch((x) => setErro(String(x)));
+      return;
+    }
+    const t = e.clipboardData.getData("text/plain").replace(/\r\n?/g, "\n");
+    if (!ehColagemGrande(t)) return;
+    e.preventDefault();
+    const el = e.currentTarget;
+    const de = el.selectionStart, ate = el.selectionEnd;
+    const colado = { n: Math.max(0, ...atual.current.colados.map((c) => c.n)) + 1, texto: t };
+    const marca = marcadorDe(colado);
+    mudar((x) => ({ ...x, colados: [...x.colados, colado], texto: x.texto.slice(0, de) + marca + x.texto.slice(ate) }));
+    setTimeout(() => { el.setSelectionRange(de + marca.length, de + marca.length); resize(); });
+  };
+
+  // Editar um texto colado muda o marcador (número de linhas): troca os dois juntos.
+  const editarColado = (n: number, texto: string) => mudar((x) => {
+    const antigo = x.colados.find((c) => c.n === n)!;
+    const novo = { n, texto };
+    return { ...x, texto: x.texto.split(marcadorDe(antigo)).join(marcadorDe(novo)), colados: x.colados.map((c) => (c.n === n ? novo : c)) };
+  });
+  const tirarColado = (n: number) => {
+    setEditando(null);
+    mudar((x) => {
+      const c = x.colados.find((y) => y.n === n)!;
+      return { ...x, texto: x.texto.split(marcadorDe(c)).join(""), colados: x.colados.filter((y) => y.n !== n) };
+    });
+  };
 
   const all: SlashCommand[] = useMemo(
     () => s.commands ?? cachedCommands(s.engine) ?? [],
@@ -52,16 +132,20 @@ export function Composer({
   };
 
   const submit = () => {
-    const t = text.trim();
-    if (!t || busy) return;
-    setText("");
+    const x = atual.current;
+    if (vazio(x)) return;
+    const falha = onSend(x);
+    if (falha) { setErro(falha); return; }
+    setErro("");
+    setEditando(null);
+    mudar(() => ({ texto: "", colados: [], anexos: [] }));
     setDismissed(false);
     setTimeout(resize);
-    onSend(t);
   };
 
   return (
     <div className="composer-wrap">
+      {sobre && <div className="drop-zone"><div><Paperclip size={22} /> Solte para enviar ao agente</div></div>}
       <div className="composer">
         {matches.length > 0 && (
           <div className="slash-menu">
@@ -75,9 +159,33 @@ export function Composer({
             ))}
           </div>
         )}
+        {(r.anexos.length > 0 || r.colados.length > 0) && (
+          <div className="anexos">
+            {r.anexos.map((a) => (
+              <span key={a.id} className="anexo" title={a.caminho ?? a.nome}>
+                {a.tipo === "imagem" ? <img src={`data:${a.mime};base64,${a.dados}`} alt="" /> : a.tipo === "pasta" ? <Folder size={13} /> : <FileText size={13} />}
+                <span className="anexo-nome">{a.nome}</span>
+                <button title="Tirar" onClick={() => mudar((x) => ({ ...x, anexos: x.anexos.filter((y) => y.id !== a.id) }))}><X size={11} /></button>
+              </span>
+            ))}
+            {r.colados.map((c) => (
+              <span key={c.n} className={`anexo ${editando === c.n ? "sel" : ""}`}>
+                <ClipboardList size={13} />
+                <button className="anexo-nome" title="Ver e editar o texto colado" onClick={() => setEditando(editando === c.n ? null : c.n)}>{marcadorDe(c).slice(1, -1)}</button>
+                <button title="Tirar" onClick={() => tirarColado(c.n)}><X size={11} /></button>
+              </span>
+            ))}
+          </div>
+        )}
+        {r.colados.some((c) => c.n === editando) && (
+          <textarea className="colado-edit" rows={8} value={r.colados.find((c) => c.n === editando)!.texto}
+            onChange={(e) => editarColado(editando!, e.target.value)} onKeyDown={(e) => e.key === "Escape" && setEditando(null)} />
+        )}
+        {erro && <div className="composer-erro">{erro}</div>}
         <textarea
           ref={ta} rows={1} value={text}
-          placeholder={busy ? `${adapter.label} está trabalhando…` : `Mensagem para ${adapter.label} — digite / para comandos`}
+          placeholder={busy ? `${adapter.label} está trabalhando… Enter põe na fila` : `Mensagem para ${adapter.label} — digite / para comandos`}
+          onPaste={colar}
           onChange={(e) => { setText(e.target.value); setDismissed(false); resize(); }}
           onKeyDown={(e) => {
             if (matches.length) {
@@ -99,11 +207,13 @@ export function Composer({
           <button className="icon-btn" title="Comandos" onClick={() => { setText("/"); setDismissed(false); ta.current?.focus(); }}>
             <Slash size={14} />
           </button>
+          <button className="icon-btn" title="Anexar arquivos (ou arraste para a janela)" onClick={escolherArquivos}>
+            <Paperclip size={14} />
+          </button>
           <span className="grow" />
-          {busy ? (
-            <button className="send stop" title="Interromper (Esc)" onClick={onInterrupt}><Square size={14} /></button>
-          ) : (
-            <button className="send" title="Enviar (Enter)" disabled={!text.trim()} onClick={submit}><ArrowUp size={16} /></button>
+          {busy && <button className="send stop" title="Interromper (Esc)" onClick={onInterrupt}><Square size={14} /></button>}
+          {(!busy || !vazio(r)) && (
+            <button className="send" title={busy ? "Pôr na fila (Enter)" : "Enviar (Enter)"} disabled={vazio(r)} onClick={submit}><ArrowUp size={16} /></button>
           )}
         </div>
       </div>

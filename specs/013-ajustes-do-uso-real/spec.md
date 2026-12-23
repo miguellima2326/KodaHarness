@@ -65,17 +65,22 @@ Ao soltar o mouse com texto selecionado na conversa, o texto é copiado e um avi
 
 ---
 
-### História 7: Painel flutuante "o que está rodando" (Prioridade: P2)
+### História 7: Ícone flutuante "o que está rodando" (Prioridade: P2)
 
-Uma janelinha própria, pequena, sempre por cima das outras, aberta por um botão na barra lateral (e atalho), que lista:
+Um **ícone do Koda solto na tela**, por cima dos outros programas, ligado por um botão no topo da barra lateral (ou Ctrl+Shift+O) e lembrado entre aberturas:
 
-- as sessões **trabalhando** e as **esperando você** (permissão/pergunta), cada uma com o motor, o nome, e o que está fazendo agora (ex.: "rodando `npm test`", "editando `App.tsx`", "esperando você");
-- clicar numa linha foca a janela principal na sessão;
-- atualiza sozinha; some o assunto quando nada roda ("Nada rodando").
+- **arrastar** move o ícone para qualquer lugar da tela;
+- **clicar** abre (ou fecha) uma telinha, sem precisar abrir o Koda, que mostra o estado de cada sessão:
+  - **Aprovar** (com o comando ou arquivo) e **Responder** (com a pergunta), no topo e em destaque;
+  - **Deu erro**;
+  - **Trabalhando** (ex.: "rodando `npm test`", "2 na fila", "preparando o worktree");
+  - **Terminou** e você ainda não viu (some quando você abre a sessão);
+- o ícone mostra um número: em âmbar, **quantas esperam você**; senão, quantas estão na telinha;
+- clicar numa linha da telinha traz o Koda para a sessão.
 
-Fora desta spec: servidores/terminais e tarefas em segundo plano (podem entrar depois).
+O Koda precisa estar aberto (pode estar minimizado). No Linux com Wayland o sistema não deixa um programa ficar por cima nem escolher a posição sozinho; no Windows funciona completo. Fora desta spec: servidores/terminais e tarefas em segundo plano.
 
----
+*Pedido do Miguel em 2026-12-23, durante a implementação.*
 
 ### Casos de borda
 
@@ -83,7 +88,7 @@ Fora desta spec: servidores/terminais e tarefas em segundo plano (podem entrar d
 - Imagem muito grande (>5 MB) ou formato que não seja PNG/JPG/GIF/WebP: aviso claro e não anexa.
 - Colar texto com menos de 5 linhas: cola normal.
 - Renomear com nome repetido: permitido.
-- Fechar a janela principal: o painel flutuante fecha junto.
+- Fechar a janela principal: o ícone e a telinha fecham junto.
 - Sessão encerrada some do painel.
 
 ## Requisitos *(obrigatório)*
@@ -95,7 +100,7 @@ Fora desta spec: servidores/terminais e tarefas em segundo plano (podem entrar d
 - **FR-005**: Colar grande vira etiqueta; mensagem longa da pessoa vira bloco recolhido.
 - **FR-006**: Nome e cor por sessão guardados em `koda.sessoes` (local), sem tocar no histórico do agente.
 - **FR-007**: Copiar ao selecionar, configurável.
-- **FR-008**: Janela Tauri secundária, sempre por cima, que recebe o estado por eventos do app principal.
+- **FR-008**: Janelas Tauri secundárias (ícone e telinha), sempre por cima, que recebem o estado por eventos do app principal.
 - **FR-009**: Funciona em Linux e Windows; testes puros para as regras (fila, colar, nomes, estado do painel).
 
 ## Critérios de sucesso

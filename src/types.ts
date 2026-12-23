@@ -11,7 +11,7 @@ export interface Option {
 export type EngineId = "claude" | "codex" | "agy" | "opencode";
 
 export type Item =
-  | { kind: "user"; text: string; mid?: string; /** Rótulo curto quando o texto é longo (passo do Spec Kit, specs/011). */ resumo?: string }
+  | { kind: "user"; text: string; mid?: string; /** Rótulo curto quando o texto é longo (passo do Spec Kit, specs/011). */ resumo?: string; anexos?: AnexoEnviado[] }
   | { kind: "text"; text: string }
   | { kind: "thinking"; text: string }
   | { kind: "compact"; text: string }
@@ -30,6 +30,18 @@ export type Item =
       /** Respostas dadas a uma pergunta com opções (specs/012). */
       respostas?: Record<string, string>;
     };
+
+export interface AnexoEnviado { nome: string; tipo: "imagem" | "arquivo" | "pasta"; miniatura?: string }
+
+/** Mensagem pronta esperando o agente terminar (specs/013, História 2). */
+export interface NaFila {
+  id: string;
+  mostrado: string;
+  enviado: string;
+  resumo?: string;
+  imagens: { mime: string; dados: string }[];
+  anexos: AnexoEnviado[];
+}
 
 export type Status = "idle" | "running" | "waiting";
 
@@ -51,6 +63,9 @@ export interface Session {
   model: string;
   permissionMode: string;
   unread: boolean;
+  fila?: NaFila[];
+  /** Cor escolhida à mão (só na tela; ver sessoes-logic). */
+  cor?: string;
   /** Quando o turno atual começou (para "não avisar tarefas rápidas"). */
   turnStartMs?: number;
   /** Tokens e custo informados pelo agente (specs/008). */
