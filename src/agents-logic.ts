@@ -318,3 +318,11 @@ export function lerSkills(saida: string): Comando[] {
   }
   return [...vistos.values()].sort((a, b) => a.name.localeCompare(b.name));
 }
+
+/** Saída do `agy models`: uma linha "id<TAB>Nome" por modelo (o resto é mensagem de progresso). */
+export function modelosAgy(saida: string): { id: string; label: string }[] {
+  return saida.split(/\r?\n/).flatMap((linha) => {
+    const m = /^([a-z0-9][\w.:/-]*)\t+(.+)$/i.exec(linha.trim());
+    return m ? [{ id: m[1], label: m[2].trim() }] : [];
+  });
+}

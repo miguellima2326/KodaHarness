@@ -40,6 +40,7 @@ import { pastaParaExibir, remoteDe, rotuloDaPasta } from "./remote";
 import { programaRemoto, separar, tipoDoErro } from "./remote-logic";
 import { AgentsSetup } from "./components/AgentsSetup";
 import { verificarAgentes } from "./agents";
+import { carregarModelosAgy } from "./modelos";
 import { classificar, deveAvisar, montarAviso, pendencias, prefsDe, type EventoBruto } from "./notify-logic";
 import { avisar, mostrarNumero, ouvirAcoes, ouvirCliques } from "./notify";
 import { botoesDoAviso, chaveDoPedido, lerChave, pendentes, riscoDoPedido } from "./aprovar-logic";
@@ -266,6 +267,8 @@ export default function App() {
   useEffect(() => {
     invoke<string>("home_dir").then((h) => {
       setHome(h); homeRef.current = h;
+      // Modelos do Antigravity: o seletor só tinha "Padrão".
+      carregarModelosAgy(h).then((ok) => { if (ok) commit(); }).catch(() => {});
       // Primeira vez sem nenhum agente pronto: abre "Agentes prontos?" (specs/003, FR-002).
       if (!localStorage.getItem("koda.setupVisto"))
         verificarAgentes("local", h)
@@ -327,7 +330,7 @@ export default function App() {
       if (fx.turnEnded) { save(localId); setTimeout(() => proximaRef.current(localId), 50); }
     });
     return () => { un.then((f) => f()); };
-  }, [refresh, loadStored, patch, notify, ctxFor, save]);
+  }, [refresh, loadStored, patch, notify, ctxFor, save, commit]);
 
   // Atalhos globais.
   useEffect(() => {
