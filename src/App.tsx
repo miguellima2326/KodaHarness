@@ -23,7 +23,8 @@ import { worktreeInfo } from "./git";
 import type { Preparacao } from "./worktree-logic";
 import { ChangesPanel } from "./components/Changes";
 import { Sidebar, projectName } from "./components/Sidebar";
-import { MessageItem, Markdown } from "./components/Message";
+import { MessageItem, Markdown, GrupoDeAcoes } from "./components/Message";
+import { agrupar } from "./acoes-logic";
 import { Composer } from "./components/Composer";
 import { NewSession, type NewSessionOpts } from "./components/NewSession";
 import { SettingsView } from "./components/Settings";
@@ -980,9 +981,12 @@ function Chat({
           {s.loaded && s.items.length === 0 && (
             <div className="hint">Sessão nova com <b>{adapterOf(s.engine).label}</b> em <b>{projectName(s.cwd, home)}</b>. Mande a primeira mensagem.</div>
           )}
-          {items.map((it, i) => (
-            <MessageItem key={i} item={it} cwd={separar(s.cwd).path} onPermission={(c, r) => it.kind === "permission" && onAnswer(it.requestId, c, r)} />
-          ))}
+          {agrupar(items).map((b, n, blocos) => {
+            if (b.tipo === "grupo")
+              return <GrupoDeAcoes key={b.i} itens={b.itens} cwd={separar(s.cwd).path} rodando={s.status === "running" && n === blocos.length - 1 && !s.streaming} />;
+            const it = b.item;
+            return <MessageItem key={b.i} item={it} cwd={separar(s.cwd).path} onPermission={(c, r) => it.kind === "permission" && onAnswer(it.requestId, c, r)} />;
+          })}
           {showThinking && s.thinkBuf && <div className="thinking live"><div className="thinking-body">{s.thinkBuf}</div></div>}
           {s.streaming && <div className="msg assistant streaming"><Markdown text={s.streaming} /></div>}
           {s.status === "running" && !s.streaming && !s.thinkBuf && (
