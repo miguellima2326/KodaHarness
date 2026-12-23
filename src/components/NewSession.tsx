@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { IssuePicker } from "./IssuePicker";
 import { mensagemDaIssue, nomeDaIssue, type IssueCompleta, type IssueVinculada } from "../issue-logic";
 import { open } from "@tauri-apps/plugin-dialog";
@@ -12,15 +12,19 @@ import { EngineBadge } from "./EngineBadge";
 import { Select } from "./Select";
 import { RemoteFolderPicker } from "./RemoteFolderPicker";
 import { maquina, salvarMaquina } from "../remote";
-import { juntar, programaRemoto } from "../remote-logic";
+import { ehRemota, juntar, programaRemoto, separar } from "../remote-logic";
+import { pastasRecentes } from "../projeto-logic";
 import { carregarPreparacao, raizDoRepo, salvarPreparacao, type PrepCarregada } from "../worktree";
 import type { Preparacao } from "../worktree-logic";
 import { PrepDialog } from "./PrepDialog";
 
 export interface NewSessionOpts { engine: EngineId; cwd: string; model: string; permissionMode: string; branch?: string; prep?: { raiz: string; prep: Preparacao }; issue?: { vinculada: IssueVinculada; mensagem: string; avisar: boolean } }
 
-export function NewSession({ home, sessoes, onCreate, onAbrirSessao, onClose }: {
+export function NewSession({ home, pasta, sessoes, onNovoProjeto, onCreate, onAbrirSessao, onClose }: {
   home: string;
+  /** Projeto já escolhido (botão "+" dele, ou acabou de ser criado). */
+  pasta?: string;
+  onNovoProjeto: () => void;
   sessoes: Session[];
   onAbrirSessao: (id: string) => void;
   onCreate: (o: NewSessionOpts) => void;
@@ -29,17 +33,18 @@ export function NewSession({ home, sessoes, onCreate, onAbrirSessao, onClose }: 
   const settings = useSettings();
   const enabled = ENGINE_ORDER.filter((e) => settings.engines[e].enabled);
   const [engine, setEngine] = useState<EngineId>(enabled.includes(settings.defaultEngine) ? settings.defaultEngine : enabled[0] ?? "claude");
-  const [cwdLocal, setCwdLocal] = useState(localStorage.getItem("cockpit.lastDir") || settings.defaultDir || home);
+  const [cwdLocal, setCwdLocal] = useState((pasta && !ehRemota(pasta) ? pasta : "") || localStorage.getItem("cockpit.lastDir") || settings.defaultDir || home);
   // Onde rodar: "local" ou o id de uma máquina cadastrada (FR-005).
   const maquinas = settings.machines ?? [];
   const [onde, setOnde] = useState(() => {
-    const v = localStorage.getItem("koda.onde") || "local";
+    const v = pasta ? (ehRemota(pasta) ? pasta.slice(6).split("/")[0] : "local") : localStorage.getItem("koda.onde") || "local";
     return v === "local" || maquinas.some((m) => m.id === v) ? v : "local";
   });
   const m = onde === "local" ? undefined : maquina(onde);
   const [rpath, setRpath] = useState("");
   const [picker, setPicker] = useState(false);
-  useEffect(() => { setRpath(m ? m.lastDir || m.home || "/" : ""); }, [onde]); // eslint-disable-line react-hooks/exhaustive-deps
+  const pastaRemota = useRef(pasta && ehRemota(pasta) ? separar(pasta).path : "");
+  useEffect(() => { setRpath(m ? pastaRemota.current || m.lastDir || m.home || "/" : ""); pastaRemota.current = ""; }, [onde]); // eslint-disable-line react-hooks/exhaustive-deps
   const cwd = m ? juntar(m.id, rpath || "/") : cwdLocal;
   const cfg = settings.engines[engine];
   const [model, setModel] = useState(cfg.defaultModel);
@@ -127,9 +132,11 @@ export function NewSession({ home, sessoes, onCreate, onAbrirSessao, onClose }: 
     if (typeof d === "string") setCwdLocal(d);
   };
   const missing = found[engine] === null;
-  const base = m ? rpath : cwdLocal;
-  const casa = m ? m.home ?? "" : home;
-  const display = casa && base.startsWith(casa) ? "~" + base.slice(casa.length) : base;
+  const recentes = pastasRecentes(sessoes, settings.sidebar?.projetos ?? [], 12)
+    .filter((r) => (m ? r.startsWith(`ssh://${m.id}/`) : !ehRemota(r)))
+    .map((r) => (m ? separar(r).path : r))
+    .slice(0, 5);
+  const escolher = (p: string) => (m ? setRpath(p) : setCwdLocal(p));
 
   return (
     <div className="overlay" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
@@ -162,9 +169,19 @@ export function NewSession({ home, sessoes, onCreate, onAbrirSessao, onClose }: 
         )}
 
         <div className="field-label">Pasta do projeto{m ? ` em ${m.name}` : ""}</div>
-        <button className="path-pick" onClick={pick}>
-          <FolderOpen size={15} /> <span>{display || "Escolher pasta…"}</span>
-        </button>
+        <div className="campo-pasta">
+          <input
+            className="input campo mono" value={m ? rpath : cwdLocal} placeholder="Caminho da pasta"
+            onChange={(e) => escolher(e.target.value.startsWith("~") ? e.target.value.replace("~", m ? m.home ?? "~" : home) : e.target.value)}
+          />
+          <button className="btn" title="Escolher pasta…" onClick={pick}><FolderOpen size={15} /></button>
+        </div>
+        <div className="recentes">
+          {recentes.map((r) => (
+            <button key={r} className={`chip ${(m ? rpath : cwdLocal) === r ? "sel" : ""}`} title={r} onClick={() => escolher(r)}>{r.split(/[\\/]/).filter(Boolean).pop() ?? r}</button>
+          ))}
+          {!m && <button className="btn-link" onClick={onNovoProjeto}>+ Novo projeto</button>}
+        </div>
 
         {isRepo && (
           <div className="issue-pick-row">

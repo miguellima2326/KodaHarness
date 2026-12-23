@@ -84,7 +84,7 @@ export const ROTULO_ESTADO: Record<Estado, string> = {
   novo: "Começando…",
 };
 
-type SessaoMin = { status: Status; items: Item[]; prep?: { estado: string } };
+type SessaoMin = { status: Status; items: Item[]; prep?: { estado: string }; loaded?: boolean };
 
 export function estadoDe(p: Participante, s: SessaoMin | undefined): Estado {
   if (p.descartado) return "removido";
@@ -94,6 +94,8 @@ export function estadoDe(p: Participante, s: SessaoMin | undefined): Estado {
   if (s.prep && (s.prep.estado === "copiando" || s.prep.estado === "rodando")) return "preparando";
   if (s.status === "waiting") return "esperando";
   if (s.status === "running") return "trabalhando";
+  // Sessão do histórico (depois de reabrir o Koda): as mensagens só são lidas ao abrir a conversa.
+  if (s.loaded === false && !s.items.length) return "terminou";
   const ultimo = [...s.items].reverse().find((i) => i.kind !== "user");
   if (s.prep?.estado === "falhou" && !s.items.some((i) => i.kind === "text")) return "erro";
   if (ultimo?.kind === "notice" && ultimo.tone === "error") return "erro";
@@ -111,7 +113,7 @@ export function todosPararam(estados: Estado[]): boolean {
 export function ultimaResposta(items: Item[], max = 280): string {
   const t = [...items].reverse().find((i) => i.kind === "text");
   if (!t || t.kind !== "text") return "";
-  const limpo = t.text.replace(/```[\s\S]*?```/g, "[código]").replace(/[#*_`>]/g, "").replace(/\s+/g, " ").trim();
+  const limpo = t.text.replace(/```[\s\S]*?```/g, "[código]").replace(/\[([^\]]*)\]\([^)]*\)/g, "$1").replace(/[#*_`>]/g, "").replace(/\s+/g, " ").trim();
   return limpo.length > max ? limpo.slice(0, max - 1).trimEnd() + "…" : limpo;
 }
 

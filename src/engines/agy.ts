@@ -1,6 +1,8 @@
 import { Sparkles, FilePen, Map as MapIcon, ShieldOff, Wand2 } from "lucide-react";
 import { endTurn, flush, IS_WINDOWS, type Adapter } from "./base";
 import { skillsAgy } from "../agents";
+import { avisoNegadoAgy } from "../agents-logic";
+import { somarAgy } from "../gasto-logic";
 import { cacheCommands } from "../settings";
 
 /** Antigravity CLI (`agy`): stream-json próprio, com eventos `step_update`. */
@@ -69,9 +71,9 @@ export const agy: Adapter = {
           const exists = s.items.some((i) => i.kind === "tool" && i.id === id);
           const base = flush(s);
           if (!exists)
-            return { ...base, items: [...base.items, { kind: "tool", id, name: u.tool_name ?? "ferramenta", input: u.tool_info?.parameters ?? {}, ...(u.state === "DONE" || failed ? { result: u.error ?? "", isError: failed } : {}) }] };
+            return { ...base, items: [...base.items, { kind: "tool", id, name: u.tool_name ?? "ferramenta", input: u.tool_info?.parameters ?? {}, ...(u.state === "DONE" || failed ? { result: u.tool_info?.output ?? u.error ?? "", isError: failed } : {}) }] };
           if (u.state === "DONE" || failed)
-            return { ...base, items: base.items.map((i) => (i.kind === "tool" && i.id === id ? { ...i, result: u.output ?? u.error ?? "", isError: failed } : i)) };
+            return { ...base, items: base.items.map((i) => (i.kind === "tool" && i.id === id ? { ...i, result: u.tool_info?.output ?? u.output ?? u.error ?? "", isError: failed } : i)) };
           return base;
         }
         return s;
@@ -83,7 +85,8 @@ export const agy: Adapter = {
         // Se nada veio em streaming, usa a resposta final.
         if (!s.streaming && r.response && !s.items.some((i, k) => k === s.items.length - 1 && i.kind === "text"))
           next = { ...s, streaming: r.response };
-        return { ...endTurn(next, fx, ok ? undefined : r.error || `agy: ${r.status}`), remoteId: r.conversation_id ?? s.remoteId };
+        if (r.usage) next = { ...next, gasto: somarAgy(next.gasto, r.usage) };
+        return { ...endTurn(next, fx, ok ? avisoNegadoAgy(r.denied_actions) : r.error || `agy: ${r.status}`), remoteId: r.conversation_id ?? s.remoteId };
       }
     }
     return s;

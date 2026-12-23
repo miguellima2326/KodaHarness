@@ -1,9 +1,11 @@
+import { raizDoProjeto } from "./projeto-logic.ts";
+
 /**
  * Organização da barra lateral: ativas, projetos recentes, fixados e escondidos.
  * Ver specs/005-barra-lateral-limpa. Puro (testado direto no Node).
  */
 
-export type SessaoLista = { localId: string; cwd: string; title: string; engine: string; updatedMs: number; live: boolean; status: string };
+export type SessaoLista = { localId: string; cwd: string; title: string; engine: string; updatedMs: number; live: boolean; status: string; nova?: boolean };
 
 export type OpcoesLista = {
   busca: string;
@@ -15,6 +17,8 @@ export type OpcoesLista = {
   mostrarAntigas: boolean;
   fixados: string[];
   escondidos: string[];
+  /** Projetos criados pelo Koda: aparecem mesmo sem sessão (specs/014). */
+  projetos?: string[];
 };
 
 export type Grupo<S> = { cwd: string; sessoes: S[]; fixado: boolean };
@@ -28,7 +32,8 @@ export type Lista<S> = {
   escondidos: number;
 };
 
-export const ativa = (s: { live: boolean; status: string }) => s.live || s.status !== "idle";
+/** Rodando, ou recém-criada e ainda sem a primeira mensagem (para não sumir dentro do projeto). */
+export const ativa = (s: { live: boolean; status: string; nova?: boolean }) => !!s.nova || s.live || s.status !== "idle";
 
 export function organizar<S extends SessaoLista>(sessoes: S[], o: OpcoesLista): Lista<S> {
   const q = o.busca.trim().toLowerCase();
@@ -47,17 +52,30 @@ export function organizar<S extends SessaoLista>(sessoes: S[], o: OpcoesLista): 
   const escondidosComSessao = new Set<string>();
   for (const s of filtradas) {
     if (ativa(s)) continue;
-    if (!buscando && esc.has(s.cwd)) { escondidosComSessao.add(s.cwd); continue; }
+    const raiz = raizDoProjeto(s.cwd);
+    if (!buscando && esc.has(raiz)) { escondidosComSessao.add(raiz); continue; }
     const recente = s.updatedMs >= limite;
-    if (!buscando && !recente && !fix.has(s.cwd) && !o.mostrarAntigas) { antigas++; continue; }
-    if (!mapa.has(s.cwd)) mapa.set(s.cwd, []);
-    mapa.get(s.cwd)!.push(s);
+    if (!buscando && !recente && !fix.has(raiz) && !o.mostrarAntigas) { antigas++; continue; }
+    if (!mapa.has(raiz)) mapa.set(raiz, []);
+    mapa.get(raiz)!.push(s);
+  }
+  for (const p of o.projetos ?? []) {
+    if (o.agente !== "all" || mapa.has(p) || (buscando ? !p.toLowerCase().includes(q) : esc.has(p))) continue;
+    mapa.set(p, []);
   }
   for (const l of mapa.values()) l.sort((a, b) => b.updatedMs - a.updatedMs);
   const grupos = [...mapa.entries()]
     .map(([cwd, l]) => ({ cwd, sessoes: l, fixado: fix.has(cwd) }))
-    .sort((a, b) => Number(b.fixado) - Number(a.fixado) || b.sessoes[0].updatedMs - a.sessoes[0].updatedMs);
+    .sort((a, b) => Number(b.fixado) - Number(a.fixado) || (b.sessoes[0]?.updatedMs ?? Infinity) - (a.sessoes[0]?.updatedMs ?? Infinity) || 0);
   return { ativas, grupos, antigas, escondidos: escondidosComSessao.size };
+}
+
+/**
+ * Projeto que abre sozinho por causa da sessão selecionada. Só quando ela está dentro dele
+ * (ativa aparece em "Ativas"), e não se o usuário o recolheu com ela selecionada.
+ */
+export function projetoDaSelecionada(s: SessaoLista | undefined, recolhidoEm?: string): string | undefined {
+  return s && !ativa(s) && s.localId !== recolhidoEm ? raizDoProjeto(s.cwd) : undefined;
 }
 
 /** Grupo aberto? O padrão é fechado; buscar abre tudo; o projeto da sessão selecionada abre sozinho. */

@@ -7,7 +7,8 @@ import type { Uso } from "../usage-logic";
 import { UsagePanel } from "./UsagePanel";
 import { adapterOf, ENGINE_ORDER } from "../engines";
 import { updateSettings, useSettings } from "../settings";
-import { alternar, grupoAberto, organizar } from "../sidebar-logic";
+import { alternar, grupoAberto, organizar, projetoDaSelecionada } from "../sidebar-logic";
+import { raizDoProjeto } from "../projeto-logic";
 import { rotuloDaPasta } from "../remote";
 import { ehRemota, separar } from "../remote-logic";
 import { EngineBadge } from "./EngineBadge";
@@ -37,7 +38,7 @@ function StatusDot({ s }: { s: Session }) {
 }
 
 export function Sidebar({
-  sessions: todas, selected, home, usos, view, onSelect, onNew, onMarca, onPainel, onRefresh, onView, comparacoes, cmpSel, onNewCmp, onCmp, pedidos, onResponder,
+  sessions: todas, selected, home, usos, view, onSelect, onNew, onNovoProjeto, onMarca, onPainel, onRefresh, onView, comparacoes, cmpSel, onNewCmp, onCmp, pedidos, onResponder,
 }: {
   sessions: Session[];
   selected?: string;
@@ -47,7 +48,9 @@ export function Sidebar({
   onSelect: (id: string) => void;
   onMarca: (id: string, m: Marca) => void;
   onPainel: () => void;
-  onNew: () => void;
+  /** Sem pasta: escolhe na tela; com pasta: já no projeto. */
+  onNew: (pasta?: string) => void;
+  onNovoProjeto: () => void;
   onRefresh: () => void;
   onView: (v: "settings" | "extensions" | "setup" | "uso" | "specs") => void;
   comparacoes: Comparacao[];
@@ -77,9 +80,11 @@ export function Sidebar({
     try { return new Set(JSON.parse(localStorage.getItem("koda.grupos.abertos") ?? "[]")); } catch { return new Set(); }
   });
   const [mostrarAntigas, setMostrarAntigas] = useState(false);
-  const alternarGrupo = (cwd: string) => setAbertos((a) => {
+  // Sessão selecionada quando o usuário recolheu o projeto dela.
+  const [recolhidoEm, setRecolhidoEm] = useState<string>();
+  const alternarGrupo = (cwd: string, aberto: boolean) => setAbertos((a) => {
     const n = new Set(a);
-    if (n.has(cwd)) n.delete(cwd); else n.add(cwd);
+    if (aberto) n.delete(cwd); else n.add(cwd);
     localStorage.setItem("koda.grupos.abertos", JSON.stringify([...n]));
     return n;
   });
@@ -87,14 +92,15 @@ export function Sidebar({
   const dias = sb.dias ?? 7;
   const fixados = sb.fixados ?? [];
   const escondidos = sb.escondidos ?? [];
-  const mudarLista = (k: "fixados" | "escondidos", cwd: string) =>
+  const projetos = sb.projetos ?? [];
+  const mudarLista = (k: "fixados" | "escondidos" | "projetos", cwd: string) =>
     updateSettings((x) => ({ ...x, sidebar: { ...(x.sidebar ?? {}), [k]: alternar(x.sidebar?.[k] ?? [], cwd) } }));
-  const cwdSelecionada = sessions.find((s) => s.localId === selected)?.cwd;
+  const cwdSelecionada = projetoDaSelecionada(sessions.find((s) => s.localId === selected), recolhidoEm);
   const engines = ENGINE_ORDER.filter((e) => settings.engines[e].enabled || sessions.some((s) => s.engine === e));
 
   const lista = useMemo(
-    () => organizar(sessions, { busca: q, agente: filter, agora: Date.now(), dias, mostrarAntigas, fixados, escondidos }),
-    [sessions, q, filter, dias, mostrarAntigas, fixados, escondidos],
+    () => organizar(sessions, { busca: q, agente: filter, agora: Date.now(), dias, mostrarAntigas, fixados, escondidos, projetos }),
+    [sessions, q, filter, dias, mostrarAntigas, fixados, escondidos, projetos],
   );
   const active = lista.ativas;
   const buscando = q.trim().length > 0;
@@ -115,6 +121,7 @@ export function Sidebar({
       <StatusDot s={s} />
       <EngineBadge engine={s.engine} size={18} />
       <span className="row-title">{s.title}</span>
+      {raizDoProjeto(s.cwd) !== s.cwd && <span className="row-wt" title={`Worktree${s.branch ? " na branch " + s.branch : ""}`}><GitBranch size={11} /></span>}
       {s.status === "waiting"
         ? <span className="row-wait" title="Esperando você (permissão ou pergunta)">esperando</span>
         : <span className="row-time">{timeAgo(s.updatedMs)}</span>}
@@ -129,7 +136,7 @@ export function Sidebar({
         <button className={`icon-btn ${view === "specs" ? "on" : ""}`} title="Specs: features do projeto pelo método SDD" onClick={() => onView("specs")}><ListChecks size={15} /></button>
         <button className="icon-btn" title="Nova comparação: a mesma tarefa para vários agentes (Ctrl+Shift+N)" onClick={onNewCmp}><Columns3 size={15} /></button>
         <button className="icon-btn" title="Ícone flutuante do Koda: mostra o que está rodando, por cima dos outros programas (Ctrl+Shift+O)" onClick={onPainel}><PictureInPicture2 size={15} /></button>
-        <button className="icon-btn accent" title="Nova sessão (Ctrl+N)" onClick={onNew}><Plus size={16} /></button>
+        <button className="icon-btn accent" title="Nova sessão (Ctrl+N)" onClick={() => onNew()}><Plus size={16} /></button>
       </div>
       {editando && sessions.some((s) => s.localId === editando) && (
         <MenuSessao s={sessions.find((s) => s.localId === editando)!} onSalvar={(m) => onMarca(editando, m)} onFechar={() => setEditando(undefined)} />
@@ -170,13 +177,19 @@ export function Sidebar({
             {active.map(row)}
           </div>
         )}
+        {!buscando && (
+          <div className="proj-head">
+            <span>Projetos</span>
+            <button className="btn-link" title="Criar uma pasta nova, já com git" onClick={onNovoProjeto}><Plus size={12} /> Novo</button>
+          </div>
+        )}
         {lista.grupos.map(({ cwd, sessoes: list, fixado }) => {
           const aberto = grupoAberto(cwd, abertos, buscando, cwdSelecionada);
-          const branch = list.find((s) => s.branch)?.branch;
+          const branch = list.find((s) => s.cwd === cwd && s.branch)?.branch;
           return (
             <div className="group" key={cwd}>
               <div className="group-head-wrap">
-                <button className="group-head" onClick={() => alternarGrupo(cwd)} title={cwd}>
+                <button className="group-head" onClick={() => { alternarGrupo(cwd, aberto); setRecolhidoEm(aberto ? selected : undefined); }} title={cwd}>
                   <ChevronDown size={13} className={`chev ${aberto ? "open" : ""}`} />
                   {fixado ? <Pin size={12} className="pin-on" /> : <FolderOpen size={13} />}
                   <span className="group-name">{projectName(cwd, home)}</span>
@@ -185,8 +198,9 @@ export function Sidebar({
                   <span className="count">{list.length}</span>
                 </button>
                 <span className="group-acts">
+                  <button className="icon-btn" title="Novo agente neste projeto" onClick={() => onNew(cwd)}><Plus size={13} /></button>
                   <button className="icon-btn" title={fixado ? "Desafixar" : "Fixar no topo"} onClick={() => mudarLista("fixados", cwd)}><Pin size={12} /></button>
-                  <button className="icon-btn" title="Esconder este projeto (volta em Configurações)" onClick={() => mudarLista("escondidos", cwd)}><EyeOff size={12} /></button>
+                  <button className="icon-btn" title={list.length ? "Esconder este projeto (volta em Configurações)" : "Tirar da lista (a pasta continua no disco)"} onClick={() => mudarLista(!list.length && projetos.includes(cwd) ? "projetos" : "escondidos", cwd)}><EyeOff size={12} /></button>
                 </span>
               </div>
               {aberto && list.slice(0, 30).map(row)}

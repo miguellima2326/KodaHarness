@@ -318,3 +318,24 @@ export function lerSkills(saida: string): Comando[] {
   }
   return [...vistos.values()].sort((a, b) => a.name.localeCompare(b.name));
 }
+
+/** Saída do `agy models`: uma linha "id<TAB>Nome" por modelo (o resto é mensagem de progresso). */
+export function modelosAgy(saida: string): { id: string; label: string }[] {
+  return saida.split(/\r?\n/).flatMap((linha) => {
+    const m = /^([a-z0-9][\w.:/-]*)\t+(.+)$/i.exec(linha.trim());
+    return m ? [{ id: m[1], label: m[2].trim() }] : [];
+  });
+}
+
+/** No modo sem terminal o agy não pergunta: nega sozinho e ainda responde "SUCCESS". */
+export function avisoNegadoAgy(negadas: unknown): string | undefined {
+  if (!Array.isArray(negadas) || !negadas.length) return undefined;
+  const nomes = [...new Set(negadas.map((n: any) => n?.display_name ?? n?.action ?? "uma ação"))].join(", ");
+  return `O Antigravity negou sozinho: ${nomes}. Por aqui ele não consegue pedir permissão. Para liberar, escolha "Sem travas" abaixo (aprova tudo) ou crie uma regra em permissions.allow no settings.json do agy, e mande a mensagem de novo.`;
+}
+
+/** `opencode models`: uma linha `provedor/modelo` por modelo. */
+export function modelosOpencode(saida: string): { id: string; label: string }[] {
+  return saida.split(/\r?\n/).map((l) => l.trim()).filter((l) => /^[\w.-]+\/[\w.:/-]+$/.test(l))
+    .map((id) => ({ id, label: id.replace(/^opencode\//, "") }));
+}

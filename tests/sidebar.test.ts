@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { organizar, grupoAberto, alternar, type OpcoesLista } from "../src/sidebar-logic.ts";
+import { organizar, grupoAberto, alternar, projetoDaSelecionada, type OpcoesLista } from "../src/sidebar-logic.ts";
 
 const DIA = 86_400_000;
 const agora = 100 * DIA;
@@ -53,4 +53,12 @@ test("grupo aberto e alternar", () => {
   assert.deepEqual(alternar(["a"], "b"), ["a", "b"]);
   assert.deepEqual(alternar(["a", "b"], "a"), ["b"]);
   assert.deepEqual(alternar(["a"], "a", true), ["a"]);
+});
+
+test("o projeto só abre sozinho se a sessão está dentro dele e não foi recolhido", () => {
+  assert.equal(projetoDaSelecionada(s("a", "/p/loja", 1)), "/p/loja");
+  assert.equal(projetoDaSelecionada(s("a", "/p/loja", 1, { live: true })), undefined);
+  assert.equal(projetoDaSelecionada(s("a", "/p/loja", 1), "a"), undefined);
+  assert.equal(projetoDaSelecionada(s("b", "/p/loja", 1), "a"), "/p/loja");
+  assert.equal(projetoDaSelecionada(undefined), undefined);
 });

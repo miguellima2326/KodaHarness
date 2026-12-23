@@ -8,6 +8,7 @@ import {
 } from "lucide-react";
 import type { FilePatch, Item } from "../types";
 import { ehLonga } from "../envio-logic";
+import { acaoAtual, resumoDasAcoes } from "../acoes-logic";
 import { makePatch } from "../engines/base";
 import { CodeBlock, DiffView, OutputView, patchStats } from "./Code";
 import { highlightBlock, langFromPath } from "../highlight";
@@ -284,7 +285,7 @@ export function PermissionCard({
       )}
       {done ? (
         <div className="perm-result">
-          {done === "deny" ? "Negado" : done === "always" ? "Permitido (sempre nesta sessão)" : "Permitido"}{item.via === "aviso" ? " pelo aviso" : item.via === "fila" ? " pela fila de pedidos" : ""}
+          {done === "deny" ? "Negado" : done === "always" ? "Permitido (sempre nesta sessão)" : "Permitido"}{item.via === "aviso" ? " pelo aviso" : item.via === "fila" ? " pela fila de pedidos" : item.via === "telinha" ? " pela telinha flutuante" : ""}
         </div>
       ) : (
         <div className="perm-actions">
@@ -350,6 +351,36 @@ function UserMessage({ item }: { item: Extract<Item, { kind: "user" }> }) {
           <details className="user-instr"><summary>Instruções enviadas</summary><pre>{item.text}</pre></details>
         )}
       </div>
+    </div>
+  );
+}
+
+/** Várias ações seguidas numa linha só: mostra a atual enquanto roda e o resumo no fim. */
+export function GrupoDeAcoes({ itens, rodando, cwd }: { itens: Item[]; rodando: boolean; cwd?: string }) {
+  const [open, setOpen] = useState(false);
+  const r = resumoDasAcoes(itens);
+  const atual = acaoAtual(itens)!;
+  const Icon = rodando ? toolIcon(atual.name) : CheckCheck;
+  return (
+    <div className="grupo-acoes">
+      <div className={`tool ${open ? "open" : ""}`}>
+        <button className="tool-head" onClick={() => setOpen(!open)}>
+          <ChevronRight size={14} className={`chev ${open ? "open" : ""}`} />
+          <Icon size={14} />
+          {rodando ? (
+            <><span className="tool-name">{atual.name}</span><span className="tool-sum">{toolSummary(atual.name, atual.input)}</span></>
+          ) : (
+            <><span className="tool-name">{r.total} ações</span><span className="tool-sum">{r.texto}</span></>
+          )}
+          {r.erros > 0 && <span className="tool-err">{r.erros === 1 ? "1 erro" : `${r.erros} erros`}</span>}
+          {rodando && <><span className="grupo-num">{r.total}</span><span className="spinner" /></>}
+        </button>
+      </div>
+      {open && (
+        <div className="grupo-itens">
+          {itens.map((it, i) => <MessageItem key={i} item={it} cwd={cwd} onPermission={() => {}} />)}
+        </div>
+      )}
     </div>
   );
 }

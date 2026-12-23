@@ -26,7 +26,7 @@ export type Item =
       raw?: any; // dados do protocolo para responder (sugestões / opções)
       resolved?: "allow" | "always" | "deny";
       /** Respondido fora da conversa (specs/010). */
-      via?: "aviso" | "fila";
+      via?: "aviso" | "fila" | "telinha";
       /** Respostas dadas a uma pergunta com opções (specs/012). */
       respostas?: Record<string, string>;
     };
@@ -64,6 +64,8 @@ export interface Session {
   permissionMode: string;
   unread: boolean;
   fila?: NaFila[];
+  /** Criada agora e o agente ainda não subiu: já aparece em "Ativas". */
+  nova?: boolean;
   /** Cor escolhida à mão (só na tela; ver sessoes-logic). */
   cor?: string;
   /** Quando o turno atual começou (para "não avisar tarefas rápidas"). */
