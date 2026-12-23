@@ -15,6 +15,8 @@ import { verificarAgentes, type Verificado } from "../agents";
 import { pontoDePartida } from "../comparar";
 import { MAX_PARTICIPANTES, participantesPadrao, validar, type Participante } from "../comparar-logic";
 
+import { raizDoProjeto } from "../projeto-logic";
+
 export type NovaComparacao = { tarefa: string; raiz: string; origem: string; base: string; participantes: Participante[]; issue?: IssueVinculada; avisar?: boolean };
 
 const MOTIVO: Record<string, string> = {
@@ -24,7 +26,7 @@ const MOTIVO: Record<string, string> = {
 };
 
 /** "Nova comparação" (specs/007, História 1): a mesma tarefa para 2 a 4 agentes. */
-export function NewCompare({ home, cwdInicial, onCreate, onClose, onAgentes }: {
+export function NewCompare({ home, cwdInicial: aberta, onCreate, onClose, onAgentes }: {
   home: string;
   cwdInicial?: string;
   onCreate: (c: NovaComparacao) => void;
@@ -32,6 +34,8 @@ export function NewCompare({ home, cwdInicial, onCreate, onClose, onAgentes }: {
   onAgentes: () => void;
 }) {
   const settings = useSettings();
+  // Parte do projeto principal, não do worktree que estiver aberto.
+  const cwdInicial = aberta && raizDoProjeto(aberta);
   const maquinas = settings.machines ?? [];
   const [onde, setOnde] = useState(() => (cwdInicial?.startsWith("ssh://") ? cwdInicial.slice(6).split("/")[0] : "local"));
   const m = onde === "local" ? undefined : maquina(onde);

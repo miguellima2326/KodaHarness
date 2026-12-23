@@ -2,6 +2,7 @@ import { Sparkles, FilePen, Map as MapIcon, ShieldOff, Wand2 } from "lucide-reac
 import { endTurn, flush, IS_WINDOWS, type Adapter } from "./base";
 import { skillsAgy } from "../agents";
 import { avisoNegadoAgy } from "../agents-logic";
+import { somarAgy } from "../gasto-logic";
 import { cacheCommands } from "../settings";
 
 /** Antigravity CLI (`agy`): stream-json próprio, com eventos `step_update`. */
@@ -84,6 +85,7 @@ export const agy: Adapter = {
         // Se nada veio em streaming, usa a resposta final.
         if (!s.streaming && r.response && !s.items.some((i, k) => k === s.items.length - 1 && i.kind === "text"))
           next = { ...s, streaming: r.response };
+        if (r.usage) next = { ...next, gasto: somarAgy(next.gasto, r.usage) };
         return { ...endTurn(next, fx, ok ? avisoNegadoAgy(r.denied_actions) : r.error || `agy: ${r.status}`), remoteId: r.conversation_id ?? s.remoteId };
       }
     }
