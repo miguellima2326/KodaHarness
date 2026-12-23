@@ -36,12 +36,12 @@ Hoje `/clear` não faz nada. O Koda passa a tratar a resposta dos comandos locai
 
 ### História 3: Anexar imagens e arquivos (Prioridade: P1)
 
-1. **Colar** (Ctrl+V) uma imagem na caixa, **arrastar** imagem/arquivo para a conversa ou usar o botão de **clipe**.
+1. **Arrastar arquivos do computador para dentro do Koda** (gerenciador de arquivos do Windows/Linux → qualquer parte da janela da sessão): ao arrastar, a janela mostra uma área "Solte para enviar ao agente"; ao soltar, os arquivos entram como anexos da mensagem em preparo (vários de uma vez). Também dá para **colar** (Ctrl+V) uma imagem/print e usar o botão de **clipe** para escolher arquivos.
 2. Imagens aparecem como miniatura removível acima da caixa e vão ao agente como imagem (Claude). Outros agentes que não recebem imagem: a imagem é salva numa pasta temporária e o caminho vai no texto.
-3. Arquivos de texto/código/PDF: o caminho do arquivo vai no texto (`@caminho`), sem copiar conteúdo; arrastar uma pasta insere o caminho dela.
+3. Arquivos de texto/código/PDF: aparecem como etiqueta com o nome acima da caixa (removível) e o caminho completo vai no texto (`@caminho`), sem copiar o conteúdo; uma pasta arrastada também vira etiqueta com o caminho dela. O agente lê o arquivo pelo caminho, como no CLI.
 4. Na conversa, a mensagem enviada mostra as miniaturas e os nomes dos arquivos.
 
-**Teste independente**: colar um print vermelho e perguntar a cor: o agente responde "vermelho". Arrastar um `.md` para a caixa: aparece `@caminho/arquivo.md`.
+**Teste independente**: arrastar um `.md` do gerenciador de arquivos para o Koda e perguntar "o que diz esse arquivo?": o agente lê e responde. Colar um print vermelho e perguntar a cor: o agente responde "vermelho".
 
 ---
 
