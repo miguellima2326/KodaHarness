@@ -105,11 +105,11 @@ export function Sidebar({
   const row = (s: Session) => (
     <button
       key={s.localId}
-      className={`row ${s.localId === selected && view === "chat" ? "sel" : ""} ${s.unread ? "unread" : ""}`}
+      className={`row ${s.localId === selected && view === "chat" ? "sel" : ""} ${s.unread ? "unread" : ""} ${s.cor ? "com-cor" : ""}`}
       onClick={() => onSelect(s.localId)}
       onDoubleClick={() => setEditando(s.localId)}
       onContextMenu={(e) => { e.preventDefault(); setEditando(s.localId); }}
-      style={s.cor ? { boxShadow: `inset 3px 0 0 ${s.cor}` } : undefined}
+      style={s.cor ? ({ "--cor": s.cor } as React.CSSProperties) : undefined}
       title={`${adapterOf(s.engine).label} · ${rotuloDaPasta(s.cwd) ? rotuloDaPasta(s.cwd) + ": " + separar(s.cwd).path : s.cwd}`}
     >
       <StatusDot s={s} />

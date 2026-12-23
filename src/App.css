@@ -78,7 +78,7 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: poi
   border-radius: 7px; text-align: left; color: #c5c7ce;
 }
 .row:hover { background: var(--panel-2); }
-.row.sel { background: #b6f23c1f; color: var(--text); box-shadow: inset 2px 0 0 var(--accent); }
+.row.sel { background: var(--panel-3); color: var(--text); }
 .row.unread .row-title { font-weight: 600; color: var(--text); }
 .row-title { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; }
 .row-time { font-size: 11px; color: var(--faint); flex: none; }
@@ -345,7 +345,7 @@ kbd { font-family: var(--mono); font-size: 11px; background: var(--panel-2); bor
   display: flex; align-items: center; gap: 9px; padding: 8px 10px; border-radius: 8px; color: var(--muted); font-size: 13px; text-align: left;
 }
 .page-tab:hover { background: var(--panel-2); color: var(--text); }
-.page-tab.sel { background: var(--grad-soft); color: var(--text); box-shadow: inset 2px 0 0 var(--accent); }
+.page-tab.sel { background: var(--panel-3); color: var(--text); }
 .page-tab .count { margin-left: auto; font-size: 11px; color: var(--faint); }
 .page-nav-note { margin-top: auto; font-size: 11.5px; color: var(--faint); line-height: 1.5; padding: 10px; }
 .page-body { flex: 1; overflow-y: auto; position: relative; }
@@ -453,7 +453,6 @@ kbd { font-family: var(--mono); font-size: 11px; background: var(--panel-2); bor
 .dot.running { box-shadow: none; }
 .dot.waiting { box-shadow: none; }
 .dot.live { background: var(--muted); }
-.row.sel { background: var(--panel-3); box-shadow: inset 2px 0 0 var(--accent); }
 .bubble { background: var(--panel-3); border-color: var(--line-2); }
 .composer { box-shadow: 0 6px 24px #0005; }
 .composer:focus-within { border-color: #45474f; box-shadow: 0 6px 24px #0005; }
@@ -466,7 +465,6 @@ kbd { font-family: var(--mono); font-size: 11px; background: var(--panel-2); bor
 .sel-check { color: var(--text); }
 .slash-name { color: var(--text); }
 .chip.sel, .foot-btn.sel, .page-tab.sel { background: var(--panel-3); border-color: var(--line-2); box-shadow: none; }
-.page-tab.sel { box-shadow: inset 2px 0 0 var(--accent); }
 .engine-card.sel { background: var(--panel-2); border-color: var(--accent); box-shadow: none; }
 .ext-icon { background: var(--panel-2); color: var(--muted); border-color: var(--line-2); }
 .ext-card:hover { border-color: var(--line-2); transform: none; }
@@ -606,8 +604,6 @@ pre code { background: none; padding: 0; border-radius: 0; font-size: inherit; }
 .toggle.on { background: var(--accent); }
 .toggle.on span { background: var(--on-accent); }
 .fill { background: var(--accent); }
-.row.sel { background: var(--panel-3); box-shadow: inset 2px 0 0 var(--accent); }
-.page-tab.sel { box-shadow: inset 2px 0 0 var(--accent); }
 .engine-card.sel { border-color: #b6f23c99; }
 .md a { color: var(--accent-2); }
 .bubble { background: var(--panel-3); border-color: var(--line-2); }
@@ -1171,3 +1167,6 @@ button.link { color: var(--accent); text-decoration: underline; padding: 0; font
 .side-scroll .row { padding-top: 8px; padding-bottom: 8px; }
 /* Sessões de um projeto ficam recuadas, sob o nome da pasta. */
 .side-scroll .group-head-wrap ~ .row { margin-left: 14px; width: calc(100% - 14px); }
+
+/* Cor escolhida para a sessão: no selo do agente. */
+.com-cor .ebadge { background: var(--cor) !important; border-color: var(--cor) !important; color: #101114 !important; }

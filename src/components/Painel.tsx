@@ -12,7 +12,7 @@ export function Painel() {
     <div className="painel">
       {linhas.length === 0 && <div className="painel-vazio">Nada rodando.<br />Nada esperando você.</div>}
       {linhas.map((l) => (
-        <button key={l.id} className={`painel-linha ${l.estado}`} style={l.cor ? { boxShadow: `inset 3px 0 0 ${l.cor}` } : undefined}
+        <button key={l.id} className={`painel-linha ${l.estado} ${l.cor ? "com-cor" : ""}`} style={l.cor ? ({ "--cor": l.cor } as React.CSSProperties) : undefined}
           onClick={() => emit("painel-abrir", l.id)} title="Abrir no Koda">
           <EngineBadge engine={l.motor} size={15} />
           <span className="painel-texto"><b>{l.titulo}</b><small>{l.fazendo}</small></span>
