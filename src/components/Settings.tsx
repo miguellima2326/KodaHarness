@@ -230,6 +230,9 @@ export function SettingsView({ home, onClose, onAgents }: { home: string; onClos
               </Row>
               {s.notifications && <NotifyPrefs />}
               <SidebarPrefs home={home} />
+              <Row title="Copiar ao selecionar" hint="Selecionar um texto da conversa já copia, como no terminal.">
+                <Toggle on={s.copiarAoSelecionar !== false} onChange={(v) => updateSettings((x) => ({ ...x, copiarAoSelecionar: v }))} />
+              </Row>
               <Row title="Mostrar raciocínio" hint="Exibe os blocos de raciocínio (recolhidos) na conversa.">
                 <Toggle on={s.showThinking} onChange={(v) => updateSettings((x) => ({ ...x, showThinking: v }))} />
               </Row>

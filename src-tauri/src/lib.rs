@@ -1,3 +1,4 @@
+mod anexos;
 mod engine;
 mod files;
 mod attention;
@@ -8,7 +9,7 @@ mod pty;
 mod remote;
 mod store;
 
-use tauri::{Manager, RunEvent};
+use tauri::{Manager, RunEvent, WindowEvent};
 
 #[tauri::command]
 fn home_dir() -> String {
@@ -50,7 +51,21 @@ pub fn run() {
             attention::focus_main,
             aviso_botoes::aviso_com_botoes,
             usage::codex_rate_limits,
+            anexos::ler_anexo,
+            anexos::salvar_anexo,
+            anexos::bolha,
+            anexos::alternar_painel,
         ])
+        // Fechou a janela principal: o ícone e o painel flutuantes não ficam sozinhos (specs/013).
+        .on_window_event(|w, e| {
+            if w.label() == "main" && matches!(e, WindowEvent::Destroyed) {
+                for nome in ["painel", "bolha"] {
+                    if let Some(p) = w.app_handle().get_webview_window(nome) {
+                        let _ = p.close();
+                    }
+                }
+            }
+        })
         .build(tauri::generate_context!())
         .expect("erro ao iniciar o app")
         .run(|app, event| {

@@ -37,7 +37,9 @@ export interface Adapter {
   modes: Option[];
   command(s: Session, cfg: EngineSettings): { program: string; args: string[] };
   onStarted?(s: Session, ctx: Ctx): void;
-  send(s: Session, text: string, ctx: Ctx): void;
+  /** O motor recebe imagem junto da mensagem; senão vai o caminho do arquivo. */
+  imagens?: boolean;
+  send(s: Session, text: string, ctx: Ctx, imagens?: { mime: string; dados: string }[]): void;
   answer(s: Session, item: Extract<Item, { kind: "permission" }>, choice: "allow" | "always" | "deny", ctx: Ctx): void;
   /** Devolve "kill" se o motor não sabe interromper e o processo deve ser encerrado. */
   interrupt(s: Session, ctx: Ctx): "kill" | void;

@@ -96,8 +96,13 @@ export const claude: Adapter = {
     return { program: cfg.program || "claude", args };
   },
 
-  send(_s, text, ctx) {
-    ctx.write({ type: "user", message: { role: "user", content: text } });
+  imagens: true,
+
+  send(_s, text, ctx, imagens) {
+    const content = imagens?.length
+      ? [...imagens.map((i) => ({ type: "image", source: { type: "base64", media_type: i.mime, data: i.dados } })), ...(text ? [{ type: "text", text }] : [])]
+      : text;
+    ctx.write({ type: "user", message: { role: "user", content } });
   },
 
   answer(_s, item, choice, ctx) {
@@ -140,6 +145,12 @@ export const claude: Adapter = {
         }
         return s;
       }
+      // /clear: o Claude começa outra conversa, com outro id (specs/013, História 1).
+      case "conversation_reset":
+        return {
+          ...s, remoteId: msg.new_conversation_id ?? s.remoteId, path: undefined, streaming: "", thinkBuf: "",
+          gasto: undefined, items: [{ kind: "notice", tone: "info", text: "Conversa limpa. O agente não lembra mais do que veio antes." }],
+        };
       case "stream_event": {
         const ev = msg.event;
         if (msg.parent_tool_use_id) return s;

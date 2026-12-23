@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import { FilaPedidos } from "./FilaPedidos";
 import type { PedidoPendente } from "../aprovar-logic";
-import { ChevronDown, FolderOpen, Plus, RefreshCw, Search, GitBranch, Settings, Puzzle, Server, Bot, Pin, EyeOff, History, Columns3, ListChecks } from "lucide-react";
+import { ChevronDown, FolderOpen, Plus, RefreshCw, Search, GitBranch, Settings, Puzzle, Server, Bot, Pin, EyeOff, History, Columns3, ListChecks, PictureInPicture2 } from "lucide-react";
 import type { EngineId, Session } from "../types";
 import type { Uso } from "../usage-logic";
 import { UsagePanel } from "./UsagePanel";
@@ -11,6 +11,8 @@ import { alternar, grupoAberto, organizar } from "../sidebar-logic";
 import { rotuloDaPasta } from "../remote";
 import { ehRemota, separar } from "../remote-logic";
 import { EngineBadge } from "./EngineBadge";
+import { MenuSessao } from "./MenuSessao";
+import type { Marca } from "../sessoes-logic";
 import { estadoDe, tituloDaComparacao, type Comparacao } from "../comparar-logic";
 
 function timeAgo(ms: number) {
@@ -35,7 +37,7 @@ function StatusDot({ s }: { s: Session }) {
 }
 
 export function Sidebar({
-  sessions: todas, selected, home, usos, view, onSelect, onNew, onRefresh, onView, comparacoes, cmpSel, onNewCmp, onCmp, pedidos, onResponder,
+  sessions: todas, selected, home, usos, view, onSelect, onNew, onMarca, onPainel, onRefresh, onView, comparacoes, cmpSel, onNewCmp, onCmp, pedidos, onResponder,
 }: {
   sessions: Session[];
   selected?: string;
@@ -43,6 +45,8 @@ export function Sidebar({
   usos: Partial<Record<EngineId, Uso>>;
   view: string;
   onSelect: (id: string) => void;
+  onMarca: (id: string, m: Marca) => void;
+  onPainel: () => void;
   onNew: () => void;
   onRefresh: () => void;
   onView: (v: "settings" | "extensions" | "setup" | "uso" | "specs") => void;
@@ -66,6 +70,7 @@ export function Sidebar({
     return { txt: `${prontos}/${ativos.length}`, cls: prontos === ativos.length ? "" : "run" };
   };
   const [q, setQ] = useState("");
+  const [editando, setEditando] = useState<string>();
   const [filter, setFilter] = useState<EngineId | "all">("all");
   // Projetos abertos (o padrão é fechado; lembrado entre aberturas — specs/005).
   const [abertos, setAbertos] = useState<Set<string>>(() => {
@@ -102,6 +107,9 @@ export function Sidebar({
       key={s.localId}
       className={`row ${s.localId === selected && view === "chat" ? "sel" : ""} ${s.unread ? "unread" : ""}`}
       onClick={() => onSelect(s.localId)}
+      onDoubleClick={() => setEditando(s.localId)}
+      onContextMenu={(e) => { e.preventDefault(); setEditando(s.localId); }}
+      style={s.cor ? { boxShadow: `inset 3px 0 0 ${s.cor}` } : undefined}
       title={`${adapterOf(s.engine).label} · ${rotuloDaPasta(s.cwd) ? rotuloDaPasta(s.cwd) + ": " + separar(s.cwd).path : s.cwd}`}
     >
       <StatusDot s={s} />
@@ -120,8 +128,12 @@ export function Sidebar({
         <button className="icon-btn" title="Recarregar histórico" onClick={onRefresh}><RefreshCw size={15} /></button>
         <button className={`icon-btn ${view === "specs" ? "on" : ""}`} title="Specs: features do projeto pelo método SDD" onClick={() => onView("specs")}><ListChecks size={15} /></button>
         <button className="icon-btn" title="Nova comparação: a mesma tarefa para vários agentes (Ctrl+Shift+N)" onClick={onNewCmp}><Columns3 size={15} /></button>
+        <button className="icon-btn" title="Ícone flutuante do Koda: mostra o que está rodando, por cima dos outros programas (Ctrl+Shift+O)" onClick={onPainel}><PictureInPicture2 size={15} /></button>
         <button className="icon-btn accent" title="Nova sessão (Ctrl+N)" onClick={onNew}><Plus size={16} /></button>
       </div>
+      {editando && sessions.some((s) => s.localId === editando) && (
+        <MenuSessao s={sessions.find((s) => s.localId === editando)!} onSalvar={(m) => onMarca(editando, m)} onFechar={() => setEditando(undefined)} />
+      )}
       <FilaPedidos pedidos={pedidos} onResponder={onResponder} onAbrir={onSelect} />
       <div className="search">
         <Search size={14} />
