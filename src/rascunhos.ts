@@ -15,14 +15,26 @@ function todos() {
 export const temRascunho = (id: string) => id in todos();
 export const lerRascunho = (id: string): Rascunho => todos()[id] ?? vazio();
 
+/** Imagem maior que isto não vai para o disco: fica só na memória enquanto o Koda está aberto. */
+const MAIOR_NO_DISCO = 200_000;
+let espera: ReturnType<typeof setTimeout> | undefined;
+
+function gravar() {
+  clearTimeout(espera);
+  espera = undefined;
+  const leve = Object.fromEntries(Object.entries(todos()).map(([k, v]) =>
+    [k, { ...v, anexos: v.anexos.filter((a) => (a.dados?.length ?? 0) <= MAIOR_NO_DISCO) }]));
+  try { localStorage.setItem(KEY, JSON.stringify(leve)); } catch { /* sem espaço: só na memória */ }
+}
+
 export function guardarRascunho(id: string, r: Rascunho) {
   const t = todos();
   if (!r.texto && !r.anexos.length && !r.colados.length) delete t[id];
   else t[id] = r;
-  try { localStorage.setItem(KEY, JSON.stringify(t)); }
-  catch {
-    // Imagens grandes não cabem no armazenamento: guarda sem elas (seguem na memória).
-    const leve = Object.fromEntries(Object.entries(t).map(([k, v]) => [k, { ...v, anexos: v.anexos.filter((a) => !a.dados) }]));
-    try { localStorage.setItem(KEY, JSON.stringify(leve)); } catch { /* sem espaço: só na memória */ }
-  }
+  // Grava quando a digitação para, não a cada tecla.
+  clearTimeout(espera);
+  espera = setTimeout(gravar, 400);
 }
+
+// Fechou o Koda antes da pausa: grava o que falta.
+if (typeof window !== "undefined") window.addEventListener("beforeunload", () => { if (espera) gravar(); });
