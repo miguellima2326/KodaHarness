@@ -7,7 +7,7 @@ import type { Uso } from "../usage-logic";
 import { UsagePanel } from "./UsagePanel";
 import { adapterOf, ENGINE_ORDER } from "../engines";
 import { updateSettings, useSettings } from "../settings";
-import { alternar, grupoAberto, organizar } from "../sidebar-logic";
+import { alternar, grupoAberto, organizar, projetoDaSelecionada } from "../sidebar-logic";
 import { raizDoProjeto } from "../projeto-logic";
 import { rotuloDaPasta } from "../remote";
 import { ehRemota, separar } from "../remote-logic";
@@ -80,9 +80,11 @@ export function Sidebar({
     try { return new Set(JSON.parse(localStorage.getItem("koda.grupos.abertos") ?? "[]")); } catch { return new Set(); }
   });
   const [mostrarAntigas, setMostrarAntigas] = useState(false);
-  const alternarGrupo = (cwd: string) => setAbertos((a) => {
+  // Sessão selecionada quando o usuário recolheu o projeto dela.
+  const [recolhidoEm, setRecolhidoEm] = useState<string>();
+  const alternarGrupo = (cwd: string, aberto: boolean) => setAbertos((a) => {
     const n = new Set(a);
-    if (n.has(cwd)) n.delete(cwd); else n.add(cwd);
+    if (aberto) n.delete(cwd); else n.add(cwd);
     localStorage.setItem("koda.grupos.abertos", JSON.stringify([...n]));
     return n;
   });
@@ -93,8 +95,7 @@ export function Sidebar({
   const projetos = sb.projetos ?? [];
   const mudarLista = (k: "fixados" | "escondidos" | "projetos", cwd: string) =>
     updateSettings((x) => ({ ...x, sidebar: { ...(x.sidebar ?? {}), [k]: alternar(x.sidebar?.[k] ?? [], cwd) } }));
-  const selecionada = sessions.find((s) => s.localId === selected)?.cwd;
-  const cwdSelecionada = selecionada ? raizDoProjeto(selecionada) : undefined;
+  const cwdSelecionada = projetoDaSelecionada(sessions.find((s) => s.localId === selected), recolhidoEm);
   const engines = ENGINE_ORDER.filter((e) => settings.engines[e].enabled || sessions.some((s) => s.engine === e));
 
   const lista = useMemo(
@@ -188,7 +189,7 @@ export function Sidebar({
           return (
             <div className="group" key={cwd}>
               <div className="group-head-wrap">
-                <button className="group-head" onClick={() => alternarGrupo(cwd)} title={cwd}>
+                <button className="group-head" onClick={() => { alternarGrupo(cwd, aberto); setRecolhidoEm(aberto ? selected : undefined); }} title={cwd}>
                   <ChevronDown size={13} className={`chev ${aberto ? "open" : ""}`} />
                   {fixado ? <Pin size={12} className="pin-on" /> : <FolderOpen size={13} />}
                   <span className="group-name">{projectName(cwd, home)}</span>

@@ -70,6 +70,14 @@ export function organizar<S extends SessaoLista>(sessoes: S[], o: OpcoesLista): 
   return { ativas, grupos, antigas, escondidos: escondidosComSessao.size };
 }
 
+/**
+ * Projeto que abre sozinho por causa da sessão selecionada. Só quando ela está dentro dele
+ * (ativa aparece em "Ativas"), e não se o usuário o recolheu com ela selecionada.
+ */
+export function projetoDaSelecionada(s: SessaoLista | undefined, recolhidoEm?: string): string | undefined {
+  return s && !ativa(s) && s.localId !== recolhidoEm ? raizDoProjeto(s.cwd) : undefined;
+}
+
 /** Grupo aberto? O padrão é fechado; buscar abre tudo; o projeto da sessão selecionada abre sozinho. */
 export function grupoAberto(cwd: string, abertos: Set<string>, buscando: boolean, cwdSelecionada?: string): boolean {
   return buscando || abertos.has(cwd) || cwd === cwdSelecionada;
