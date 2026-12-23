@@ -53,7 +53,7 @@ pub fn run() {
             usage::codex_rate_limits,
             anexos::ler_anexo,
             anexos::salvar_anexo,
-            anexos::bolha,
+            anexos::alternar_bolha,
             anexos::alternar_painel,
         ])
         // Fechou a janela principal: o ícone e o painel flutuantes não ficam sozinhos (specs/013).

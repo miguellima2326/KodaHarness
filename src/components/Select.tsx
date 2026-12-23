@@ -1,4 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+import { posicaoDaLista } from "../lista-logic";
 import { Check, ChevronUp } from "lucide-react";
 import type { Option } from "../types";
 export type { Option };
@@ -18,22 +20,32 @@ export function Select({
   const [hi, setHi] = useState(0);
   const root = useRef<HTMLDivElement>(null);
   const menu = useRef<HTMLDivElement>(null);
-  const [flip, setFlip] = useState({ right: false, vertical: false });
+  const [pos, setPos] = useState<React.CSSProperties>({ visibility: "hidden" });
 
-  // Mantém o menu dentro da janela: alinha pela direita ou abre para o outro lado se não couber.
+  // A lista vai para o <body>, presa à janela: assim nenhum painel ou janela interna a corta, e sempre rola.
   useLayoutEffect(() => {
-    if (!open) { setFlip({ right: false, vertical: false }); return; }
-    const m = menu.current?.getBoundingClientRect();
-    if (!m) return;
-    setFlip({ right: m.right > window.innerWidth - 8, vertical: m.bottom > window.innerHeight - 8 || m.top < 8 });
-  }, [open]);
+    if (!open) { setPos({ visibility: "hidden" }); return; }
+    const colocar = () => {
+      const b = root.current?.getBoundingClientRect();
+      const m = menu.current;
+      if (b && m) setPos(posicaoDaLista(b, { largura: m.offsetWidth, altura: m.scrollHeight }, { largura: window.innerWidth, altura: window.innerHeight }, !!down, !!wide));
+    };
+    colocar();
+    const rolou = (e: Event) => { if (!menu.current?.contains(e.target as Node)) colocar(); };
+    window.addEventListener("resize", colocar);
+    window.addEventListener("scroll", rolou, true);
+    return () => { window.removeEventListener("resize", colocar); window.removeEventListener("scroll", rolou, true); };
+  }, [open, options, down, wide]);
+
+  // Navegando pelo teclado, a opção marcada continua à vista.
+  useEffect(() => { if (open) menu.current?.querySelector(".sel-opt.hi")?.scrollIntoView({ block: "nearest" }); }, [open, hi]);
   const cur = options.find((o) => o.id === value) ?? options[0] ?? { id: value, label: value };
   const Icon = cur.icon;
 
   useEffect(() => {
     if (!open) return;
     setHi(Math.max(0, options.findIndex((o) => o.id === value)));
-    const close = (e: MouseEvent) => !root.current?.contains(e.target as Node) && setOpen(false);
+    const close = (e: MouseEvent) => !root.current?.contains(e.target as Node) && !menu.current?.contains(e.target as Node) && setOpen(false);
     window.addEventListener("mousedown", close);
     return () => window.removeEventListener("mousedown", close);
   }, [open, options, value]);
@@ -43,7 +55,7 @@ export function Select({
 
   return (
     <div
-      className={`sel ${open ? "open" : ""} ${(down ? !flip.vertical : flip.vertical) ? "down" : ""} ${flip.right ? "right" : ""} ${wide ? "wide" : ""}`} ref={root}
+      className={`sel ${open ? "open" : ""} ${wide ? "wide" : ""}`} ref={root}
       onKeyDown={(e) => {
         if (!open) return;
         if (e.key === "Escape") { e.stopPropagation(); setOpen(false); }
@@ -57,8 +69,8 @@ export function Select({
         <span>{cur.label}</span>
         <ChevronUp size={12} className="sel-chev" />
       </button>
-      {open && (
-        <div className="sel-menu" role="listbox" ref={menu}>
+      {open && createPortal(
+        <div className="sel-menu" role="listbox" ref={menu} style={pos}>
           {title && <div className="sel-title">{title}</div>}
           {options.map((o, i) => {
             const OIcon = o.icon;
@@ -77,7 +89,8 @@ export function Select({
               </button>
             );
           })}
-        </div>
+        </div>,
+        document.body,
       )}
     </div>
   );

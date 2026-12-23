@@ -285,7 +285,7 @@ export function PermissionCard({
       )}
       {done ? (
         <div className="perm-result">
-          {done === "deny" ? "Negado" : done === "always" ? "Permitido (sempre nesta sessão)" : "Permitido"}{item.via === "aviso" ? " pelo aviso" : item.via === "fila" ? " pela fila de pedidos" : ""}
+          {done === "deny" ? "Negado" : done === "always" ? "Permitido (sempre nesta sessão)" : "Permitido"}{item.via === "aviso" ? " pelo aviso" : item.via === "fila" ? " pela fila de pedidos" : item.via === "telinha" ? " pela telinha flutuante" : ""}
         </div>
       ) : (
         <div className="perm-actions">

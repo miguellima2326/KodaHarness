@@ -3,16 +3,16 @@ import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { useRodando } from "../rodando";
 import { precisaDeVoce } from "../painel-logic";
+import { KodaFace, type KodaEstado } from "./KodaFace";
 import "../settings"; // cor de destaque
 import "../App.css";
 
-/** O ícone do Koda solto na tela: arrastar move, clicar abre a telinha (specs/013). */
+/** O Koda solto na tela: o rosto mostra o que está acontecendo; arrastar move, clicar abre a telinha. */
 export function Bolha() {
   const linhas = useRodando();
   const inicio = useRef<{ x: number; y: number } | null>(null);
   useEffect(() => {
-    document.documentElement.style.background = "transparent";
-    document.body.style.background = "transparent";
+    document.documentElement.classList.add("janela-bolha");
     const w = getCurrentWindow();
     let parar: (() => void) | undefined;
     w.onMoved(async ({ payload }) => {
@@ -23,10 +23,13 @@ export function Bolha() {
   }, []);
   const voce = linhas.filter(precisaDeVoce).length;
   const ativas = linhas.filter((l) => l.estado === "trabalhando").length;
-  const resumo = [voce && `${voce} esperando você`, ativas && `${ativas} trabalhando`, linhas.length - voce - ativas && `${linhas.length - voce - ativas} para ver`].filter(Boolean).join(" · ");
+  const paraVer = linhas.length - voce - ativas;
+  const resumo = [voce && `${voce} esperando você`, ativas && `${ativas} trabalhando`, paraVer && `${paraVer} para ver`].filter(Boolean).join(" · ");
+  const estado: KodaEstado = linhas.some((l) => l.estado === "erro") ? "erro" : voce ? "parado" : ativas ? "pensando" : paraVer ? "pronto" : "parado";
   return (
     <div
-      className="bolha" title={resumo ? `${resumo} — clique para ver` : "Nada rodando. Arraste para mover."}
+      className={`bolha ${voce ? "chamando" : ativas ? "trabalhando" : ""}`}
+      title={`${resumo || "Nada rodando"}\nClique: ver · Arraste: mover · Botão direito: esconder`}
       onMouseDown={(e) => { if (e.button === 0) inicio.current = { x: e.screenX, y: e.screenY }; }}
       onMouseMove={(e) => {
         const i = inicio.current;
@@ -35,8 +38,9 @@ export function Bolha() {
         getCurrentWindow().startDragging().catch(() => {});
       }}
       onMouseUp={() => { if (inicio.current) invoke("alternar_painel").catch(() => {}); inicio.current = null; }}
+      onContextMenu={(e) => { e.preventDefault(); invoke("alternar_bolha", {}).catch(() => {}); }}
     >
-      <img src="/koda.svg" alt="Koda" />
+      <span className="bolha-rosto"><KodaFace estado={estado} size={46} /></span>
       {linhas.length > 0 && <span className={`bolha-num ${voce ? "esperando" : ""}`}>{voce || linhas.length}</span>}
     </div>
   );

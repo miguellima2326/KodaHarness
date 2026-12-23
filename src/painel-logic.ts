@@ -1,6 +1,6 @@
 // O estado de cada sessão, para o ícone e a telinha flutuantes (specs/013, História 7).
 import type { Item, Session } from "./types";
-import { comandoDe } from "./aprovar-logic.ts";
+import { comandoDe, riscoDoPedido } from "./aprovar-logic.ts";
 import { lerPerguntas } from "./pergunta-logic.ts";
 
 export type Estado = "aprovar" | "responder" | "erro" | "trabalhando" | "terminou";
@@ -14,11 +14,14 @@ export interface LinhaPainel {
   cor?: string;
   estado: Estado;
   fazendo: string;
+  /** Pedido de permissão que pode ser respondido da telinha (arriscado só permite negar). */
+  pedido?: { requestId: string; risco: string | null };
 }
 
 /** Precisa de uma ação da pessoa. */
 export const precisaDeVoce = (l: LinhaPainel) => l.estado === "aprovar" || l.estado === "responder";
 
+const semMarcas = (t: string) => t.replace(/[`*]+|^#+ /gm, "");
 const curto = (t: string, n = 90) => {
   const l = t.replace(/\s+/g, " ").trim();
   return l.length > n ? l.slice(0, n - 1) + "…" : l;
@@ -43,14 +46,18 @@ export function atividade(s: Pick<Session, "items" | "streaming">): string {
 
 type ComCor = Session & { cor?: string };
 
-function situacao(s: ComCor): { estado: Estado; fazendo: string } | null {
+function situacao(s: ComCor, pasta: (cwd: string) => string): Pick<LinhaPainel, "estado" | "fazendo" | "pedido"> | null {
   if (s.status === "waiting") {
     const p = [...s.items].reverse().find((i) => i.kind === "permission" && !i.resolved);
     if (p?.kind !== "permission") return { estado: "aprovar", fazendo: "esperando você" };
     if (p.toolName === "AskUserQuestion") return { estado: "responder", fazendo: curto(lerPerguntas(p.input)[0]?.question ?? "o agente fez uma pergunta") };
     const cmd = comandoDe(p.input);
     const alvo = p.input?.file_path ?? p.input?.path;
-    return { estado: "aprovar", fazendo: curto(cmd || (alvo ? `${p.toolName}: ${arquivo(alvo)}` : p.toolName)) };
+    return {
+      estado: "aprovar",
+      fazendo: cmd || (alvo ? `${p.toolName}: ${alvo}` : p.toolName),
+      pedido: { requestId: p.requestId, risco: riscoDoPedido(p.toolName, p.input, pasta(s.cwd)) },
+    };
   }
   if (s.status === "running") {
     const n = s.fila?.length ?? 0;
@@ -62,17 +69,17 @@ function situacao(s: ComCor): { estado: Estado; fazendo: string } | null {
   if (s.unread) {
     const u = s.items[s.items.length - 1];
     if (u?.kind === "notice" && u.tone === "error") return { estado: "erro", fazendo: curto(u.text) };
-    const texto = u?.kind === "text" ? curto(u.text) : "";
+    const texto = u?.kind === "text" ? curto(semMarcas(u.text)) : "";
     return { estado: "terminou", fazendo: texto || "resposta pronta" };
   }
   return null;
 }
 
 /** O que precisa de você primeiro, depois quem trabalha, depois o que terminou sem ser visto. */
-export function linhasDoPainel(sessoes: ComCor[]): LinhaPainel[] {
+export function linhasDoPainel(sessoes: ComCor[], pasta: (cwd: string) => string = (c) => c): LinhaPainel[] {
   return sessoes
     .flatMap((s) => {
-      const x = situacao(s);
+      const x = situacao(s, pasta);
       return x ? [{ id: s.localId, titulo: s.title, motor: s.engine, cor: s.cor, ...x }] : [];
     })
     .sort((a, b) => ORDEM.indexOf(a.estado) - ORDEM.indexOf(b.estado) || a.titulo.localeCompare(b.titulo));

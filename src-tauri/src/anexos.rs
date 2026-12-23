@@ -58,17 +58,12 @@ fn criar_painel(app: &AppHandle) -> Result<(), String> {
 /// Liga ou desliga o ícone flutuante do Koda, que fica por cima de tudo (specs/013).
 /// Precisa ser `async`: criar janela num comando síncrono trava no Windows.
 #[tauri::command]
-pub async fn bolha(app: AppHandle, ligar: bool, x: Option<f64>, y: Option<f64>) -> Result<(), String> {
-    if !ligar {
-        for nome in ["painel", "bolha"] {
-            if let Some(w) = app.get_webview_window(nome) {
-                w.close().map_err(|e| e.to_string())?;
-            }
+pub async fn alternar_bolha(app: AppHandle, x: Option<f64>, y: Option<f64>) -> Result<(), String> {
+    if let Some(bolha) = app.get_webview_window("bolha") {
+        if let Some(p) = app.get_webview_window("painel") {
+            p.close().map_err(|e| e.to_string())?;
         }
-        return Ok(());
-    }
-    if app.get_webview_window("bolha").is_some() {
-        return Ok(());
+        return bolha.close().map_err(|e| e.to_string());
     }
     let mut b = WebviewWindowBuilder::new(&app, "bolha", WebviewUrl::App("index.html".into()))
         .title("Koda")
@@ -86,8 +81,15 @@ pub async fn bolha(app: AppHandle, ligar: bool, x: Option<f64>, y: Option<f64>) 
     {
         b = b.transparent(true);
     }
-    if let (Some(x), Some(y)) = (x, y) {
-        b = b.position(x, y);
+    // Sem posição salva, nasce no canto de baixo à direita (não em cima do que a pessoa está lendo).
+    match (x, y) {
+        (Some(x), Some(y)) => b = b.position(x, y),
+        _ => {
+            if let Ok(Some(m)) = app.primary_monitor() {
+                let t = m.size().to_logical::<f64>(m.scale_factor());
+                b = b.position(t.width - 84.0, t.height - 140.0);
+            }
+        }
     }
     b.build().map(|_| ()).map_err(|e| e.to_string())
 }

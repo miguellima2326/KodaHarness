@@ -4,19 +4,11 @@ import { invoke } from "@tauri-apps/api/core";
 import { emit, listen } from "@tauri-apps/api/event";
 import type { LinhaPainel } from "./painel-logic";
 
-export const bolhaLigada = () => localStorage.getItem("koda.bolha") === "1";
-
-/** Posição onde a pessoa deixou o ícone da última vez. */
-export function mostrarBolha(ligar: boolean) {
+/** Liga ou desliga o ícone. Só aparece quando a pessoa pede: não volta sozinho ao abrir o Koda. */
+export function alternarBolha() {
   let pos: { x?: number; y?: number } = {};
   try { pos = JSON.parse(localStorage.getItem("koda.bolha.pos") ?? "{}"); } catch { /* sem posição */ }
-  return invoke("bolha", { ligar, x: pos.x, y: pos.y });
-}
-
-export function alternarBolha() {
-  const ligar = !bolhaLigada();
-  localStorage.setItem("koda.bolha", ligar ? "1" : "0");
-  return mostrarBolha(ligar);
+  return invoke("alternar_bolha", { x: pos.x, y: pos.y });
 }
 
 /** O que o app principal diz que está rodando (para as janelas flutuantes). */
