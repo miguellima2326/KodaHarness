@@ -1170,3 +1170,8 @@ button.link { color: var(--accent); text-decoration: underline; padding: 0; font
 
 /* Cor escolhida para a sessão: no selo do agente. */
 .com-cor .ebadge { background: var(--cor) !important; border-color: var(--cor) !important; color: #101114 !important; }
+
+/* Ações agrupadas numa linha. */
+.grupo-acoes { display: flex; flex-direction: column; gap: 6px; }
+.grupo-itens { display: flex; flex-direction: column; gap: 6px; margin-left: 14px; padding-left: 10px; border-left: 1px solid var(--line); }
+.grupo-num { font-family: var(--mono); font-size: 11px; color: var(--faint); flex: none; }
