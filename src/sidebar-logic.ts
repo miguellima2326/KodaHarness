@@ -3,7 +3,7 @@
  * Ver specs/005-barra-lateral-limpa. Puro (testado direto no Node).
  */
 
-export type SessaoLista = { localId: string; cwd: string; title: string; engine: string; updatedMs: number; live: boolean; status: string };
+export type SessaoLista = { localId: string; cwd: string; title: string; engine: string; updatedMs: number; live: boolean; status: string; nova?: boolean };
 
 export type OpcoesLista = {
   busca: string;
@@ -28,7 +28,8 @@ export type Lista<S> = {
   escondidos: number;
 };
 
-export const ativa = (s: { live: boolean; status: string }) => s.live || s.status !== "idle";
+/** Rodando, ou recém-criada e ainda sem a primeira mensagem (para não sumir dentro do projeto). */
+export const ativa = (s: { live: boolean; status: string; nova?: boolean }) => !!s.nova || s.live || s.status !== "idle";
 
 export function organizar<S extends SessaoLista>(sessoes: S[], o: OpcoesLista): Lista<S> {
   const q = o.busca.trim().toLowerCase();
