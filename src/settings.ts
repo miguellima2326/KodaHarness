@@ -25,6 +25,8 @@ export interface Settings {
   /** Preparação do worktree por repositório (specs/006), quando não há `.koda/worktree.json`. */
   preparacoes?: Record<string, Preparacao>;
   showThinking: boolean;
+  /** Selecionar texto na conversa já copia (specs/013). Ausente = ligado. */
+  copiarAoSelecionar?: boolean;
   accent: Accent;
   engines: Record<EngineId, EngineSettings>;
   machines: Maquina[];

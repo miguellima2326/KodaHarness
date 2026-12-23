@@ -1,9 +1,14 @@
 import React from "react";
 import ReactDOM from "react-dom/client";
+import { getCurrentWindow } from "@tauri-apps/api/window";
 import App from "./App";
+import { Painel } from "./components/Painel";
+import { Bolha } from "./components/Bolha";
+
+const janela = getCurrentWindow().label;
 
 ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
   <React.StrictMode>
-    <App />
+    {janela === "painel" ? <Painel /> : janela === "bolha" ? <Bolha /> : <App />}
   </React.StrictMode>,
 );

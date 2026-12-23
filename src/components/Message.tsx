@@ -4,9 +4,10 @@ import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import {
   ChevronRight, Terminal, FileText, FilePen, Search, Globe, Bot, Wrench, Brain,
-  ShieldAlert, Layers, Check, X, CheckCheck, AlertTriangle, Info, ListTodo, MessageCircleQuestion,
+  ShieldAlert, Layers, Check, X, CheckCheck, AlertTriangle, Info, ListTodo, MessageCircleQuestion, Folder,
 } from "lucide-react";
 import type { FilePatch, Item } from "../types";
+import { ehLonga } from "../envio-logic";
 import { makePatch } from "../engines/base";
 import { CodeBlock, DiffView, OutputView, patchStats } from "./Code";
 import { highlightBlock, langFromPath } from "../highlight";
@@ -307,16 +308,7 @@ export const MessageItem = memo(function MessageItem({
 }) {
   switch (item.kind) {
     case "user":
-      return (
-        <div className="msg user">
-          <div className="bubble">
-            {item.resumo ?? item.text}
-            {item.resumo && item.resumo !== item.text && (
-              <details className="user-instr"><summary>Instruções enviadas</summary><pre>{item.text}</pre></details>
-            )}
-          </div>
-        </div>
-      );
+      return <UserMessage item={item} />;
     case "text":
       return <div className="msg assistant"><Markdown text={item.text} /></div>;
     case "thinking":
@@ -336,3 +328,28 @@ export const MessageItem = memo(function MessageItem({
       );
   }
 });
+
+/** Mensagem da pessoa: anexos à vista e texto longo recolhido (specs/013). */
+function UserMessage({ item }: { item: Extract<Item, { kind: "user" }> }) {
+  const [aberta, setAberta] = useState(false);
+  const texto = item.resumo ?? item.text;
+  const longa = !item.resumo && ehLonga(item.text);
+  return (
+    <div className="msg user">
+      <div className="bubble">
+        {item.anexos && (
+          <div className="bubble-anexos">
+            {item.anexos.map((a, i) => a.miniatura
+              ? <img key={i} src={a.miniatura} alt={a.nome} title={a.nome} />
+              : <span key={i} className="anexo">{a.tipo === "pasta" ? <Folder size={13} /> : <FileText size={13} />} {a.nome}</span>)}
+          </div>
+        )}
+        {longa ? <div className={aberta ? undefined : "recolhida"}>{texto}</div> : texto}
+        {longa && <button className="ver-tudo" onClick={() => setAberta(!aberta)}>{aberta ? "Mostrar menos" : "Mostrar tudo"}</button>}
+        {item.resumo && item.resumo !== item.text && (
+          <details className="user-instr"><summary>Instruções enviadas</summary><pre>{item.text}</pre></details>
+        )}
+      </div>
+    </div>
+  );
+}

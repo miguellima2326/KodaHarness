@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { listen } from "@tauri-apps/api/event";
-import { Power, FolderOpen, GitBranch, Plus, SquareTerminal, GitCompareArrows, X, Server, Play, Square, Wrench, ExternalLink, Loader2, Check, AlertCircle, Columns3 } from "lucide-react";
+import { emit, listen } from "@tauri-apps/api/event";
+import { Power, FolderOpen, GitBranch, Plus, SquareTerminal, GitCompareArrows, X, Server, Play, Square, Wrench, ExternalLink, Loader2, Check, AlertCircle, Columns3, Clock, Pencil } from "lucide-react";
 import { TerminalPane, closeTerminal, rodarNoTerminal } from "./components/Terminal";
 import { SpecsView } from "./components/SpecsView";
 import { lerSkill } from "./sdd";
@@ -34,7 +34,7 @@ import { adapterOf } from "./engines";
 import { claudeHistoryToItems } from "./engines/claude";
 import type { Ctx, Effects } from "./engines/base";
 import { getSettings, parseEnv, useSettings, updateSettings } from "./settings";
-import type { EngineId, Item, Session, SessionMeta } from "./types";
+import type { AnexoEnviado, EngineId, Item, NaFila, Session, SessionMeta } from "./types";
 import { usoCodex, type Uso } from "./usage-logic";
 import { pastaParaExibir, remoteDe, rotuloDaPasta } from "./remote";
 import { programaRemoto, separar, tipoDoErro } from "./remote-logic";
@@ -43,6 +43,12 @@ import { verificarAgentes } from "./agents";
 import { classificar, deveAvisar, montarAviso, pendencias, prefsDe, type EventoBruto } from "./notify-logic";
 import { avisar, mostrarNumero, ouvirAcoes, ouvirCliques } from "./notify";
 import { botoesDoAviso, chaveDoPedido, lerChave, pendentes, riscoDoPedido } from "./aprovar-logic";
+import { montarEnvio, type Rascunho } from "./envio-logic";
+import { miniatura } from "./anexar";
+import { lerMarcas, marcaDe, marcar, type Marca, type Marcas } from "./sessoes-logic";
+import { MenuSessao } from "./components/MenuSessao";
+import { linhasDoPainel } from "./painel-logic";
+import { alternarBolha, bolhaLigada, mostrarBolha } from "./rodando";
 import "./App.css";
 
 type View = "chat" | "settings" | "extensions" | "setup" | "compare" | "uso" | "specs";
@@ -70,8 +76,8 @@ function fromMeta(m: SessionMeta): Session {
 
 /** O que gravamos em disco para motores sem histórico legível. */
 function toStored(s: Session) {
-  const { streaming, thinkBuf, live, status, unread, dynModels, dynModes, turnStartMs, prep, ...rest } = s;
-  void streaming; void thinkBuf; void live; void status; void unread; void dynModels; void dynModes; void turnStartMs; void prep;
+  const { streaming, thinkBuf, live, status, unread, dynModels, dynModes, turnStartMs, prep, fila, cor, ...rest } = s;
+  void streaming; void thinkBuf; void live; void status; void unread; void dynModels; void dynModes; void turnStartMs; void prep; void fila; void cor;
   return rest;
 }
 
@@ -123,15 +129,34 @@ export default function App() {
   useEffect(() => { lerUsoCodex(); }, [lerUsoCodex]);
 
 
+  // Nome e cor escolhidos (specs/013): entram só na cópia que vai para a tela.
+  const marcas = useRef<Marcas>(lerMarcas(localStorage.getItem("koda.sessoes")));
   const commit = useCallback(() => {
-    setSessions([...store.current.values()].sort((a, b) => b.updatedMs - a.updatedMs));
+    setSessions([...store.current.values()].sort((a, b) => b.updatedMs - a.updatedMs).map((s) => {
+      const m = marcaDe(marcas.current, s);
+      return m ? { ...s, title: m.nome ?? s.title, cor: m.cor } : s;
+    }));
   }, []);
+  const gravarMarca = useCallback((id: string, marca: Marca) => {
+    const s = store.current.get(id);
+    if (!s) return;
+    // Nome igual ao automático não vira nome fixo (o título segue atualizando).
+    marcas.current = marcar(marcas.current, s, { ...marca, nome: marca.nome === s.title ? undefined : marca.nome });
+    localStorage.setItem("koda.sessoes", JSON.stringify(marcas.current));
+    commit();
+  }, [commit]);
 
   const patch = useCallback((id: string, fn: (s: Session) => Session) => {
     const s = store.current.get(id);
     if (!s) return;
     const n = fn(s);
     store.current.set(id, n);
+    // Id novo do agente (primeira mensagem ou /clear): o nome e a cor vão junto.
+    const marca = n.remoteId !== s.remoteId ? marcaDe(marcas.current, s) : undefined;
+    if (marca) {
+      marcas.current = marcar(marcas.current, n, marca);
+      localStorage.setItem("koda.sessoes", JSON.stringify(marcas.current));
+    }
     // Lembra a issue pelo id do agente, para sessões que voltam do histórico dele (specs/009).
     if (n.issue && n.remoteId && !s.remoteId) {
       const m = issuesGuardadas(localStorage.getItem("koda.issues"));
@@ -235,6 +260,8 @@ export default function App() {
     commit();
   }, [commit]);
 
+  const proximaRef = useRef<(id: string) => void>(() => {});
+
   // Eventos dos processos.
   useEffect(() => {
     invoke<string>("home_dir").then((h) => {
@@ -297,7 +324,7 @@ export default function App() {
       if (depois?.gasto && depois.gasto !== gastoAntes) guardarGasto(depois, gastoAntes, separar(depois.cwd).path);
       if (fx.turnEnded && adapter.id === "codex") setTimeout(() => { lerUsoCodex(); lerGastoCodex(localId); }, 1500);
       if (fx.notify) notify(localId, fx.notify);
-      if (fx.turnEnded) save(localId);
+      if (fx.turnEnded) { save(localId); setTimeout(() => proximaRef.current(localId), 50); }
     });
     return () => { un.then((f) => f()); };
   }, [refresh, loadStored, patch, notify, ctxFor, save]);
@@ -352,31 +379,80 @@ export default function App() {
   }, [patch, ctxFor]);
 
   /** Entrega o texto ao agente (a mensagem já está na tela). */
-  const entregar = useCallback(async (id: string, text: string) => {
+  const entregar = useCallback(async (id: string, text: string, imagens?: NaFila["imagens"]) => {
     patch(id, (x) => ({ ...x, status: "running", updatedMs: Date.now(), turnStartMs: Date.now() }));
     try {
       if (!store.current.get(id)!.live) await start(id);
       const s = store.current.get(id)!;
-      adapterOf(s.engine).send(s, text, ctxFor(id));
+      adapterOf(s.engine).send(s, text, ctxFor(id), imagens);
       save(id);
     } catch (e) {
       patch(id, (x) => ({ ...x, status: "idle", items: [...x.items, { kind: "notice", tone: "error", text: String(e) }] }));
     }
   }, [patch, start, ctxFor, save]);
 
-  const send = useCallback((id: string, text: string, resumo?: string) => {
+  /** Põe a mensagem na conversa e manda (ou segura durante a preparação do worktree). */
+  const despachar = useCallback((id: string, m: NaFila) => {
     const s = store.current.get(id)!;
     const esperando = s.prep && !s.prep.seguir && (s.prep.estado === "copiando" || s.prep.estado === "rodando");
     patch(id, (x) => ({
       ...x, updatedMs: Date.now(),
-      title: x.title === "Nova sessão" ? (resumo ?? text).slice(0, 60) : x.title,
-      items: [...x.items, { kind: "user", text, resumo }],
+      title: x.title === "Nova sessão" ? (m.resumo ?? (m.mostrado || m.anexos[0]?.nome || x.title)).slice(0, 60) : x.title,
+      items: [...x.items, { kind: "user", text: m.mostrado, resumo: m.resumo, anexos: m.anexos.length ? m.anexos : undefined }],
       rascunho: undefined,
-      prep: esperando && x.prep ? { ...x.prep, fila: [...(x.prep.fila ?? []), text] } : x.prep,
+      prep: esperando && x.prep ? { ...x.prep, fila: [...(x.prep.fila ?? []), m.enviado] } : x.prep,
     }));
     // Durante a preparação a mensagem espera (specs/006, FR-004).
-    if (!esperando) entregar(id, text);
+    if (!esperando) entregar(id, m.enviado, m.imagens);
   }, [patch, entregar]);
+
+  /** Com o agente ocupado a mensagem entra na fila (specs/013, História 2). */
+  const enfileirarOuDespachar = useCallback((id: string, m: NaFila) => {
+    const s = store.current.get(id)!;
+    if (s.status !== "idle") patch(id, (x) => ({ ...x, fila: [...(x.fila ?? []), m] }));
+    else despachar(id, m);
+  }, [patch, despachar]);
+
+  const send = useCallback((id: string, text: string, resumo?: string) => {
+    enfileirarOuDespachar(id, { id: crypto.randomUUID(), mostrado: text, enviado: text, resumo, imagens: [], anexos: [] });
+  }, [enfileirarOuDespachar]);
+
+  /** Mensagem vinda da caixa: anexos e textos colados. Devolve o motivo se não der para enviar. */
+  const enviarRascunho = useCallback((id: string, r: Rascunho): string | void => {
+    const s = store.current.get(id)!;
+    const adapter = adapterOf(s.engine);
+    const remota = !!remoteDe(s.cwd).remote;
+    if (remota && r.anexos.some((a) => a.tipo !== "imagem" || !adapter.imagens))
+      return "Sessão em máquina remota: os arquivos deste computador não existem lá. Só imagens no Claude.";
+    const idMsg = crypto.randomUUID();
+    const montar = async () => {
+      // Imagem colada num agente que só lê arquivo: grava e manda o caminho.
+      const anexos = await Promise.all(r.anexos.map(async (a) =>
+        a.tipo === "imagem" && !adapter.imagens && !a.caminho && a.dados
+          ? { ...a, caminho: await invoke<string>("salvar_anexo", { nome: a.nome, dados: a.dados }) }
+          : a));
+      const m = montarEnvio({ ...r, anexos }, !!adapter.imagens);
+      const vistos: AnexoEnviado[] = await Promise.all(anexos.map(async (a) => ({
+        nome: a.nome, tipo: a.tipo, miniatura: a.dados && a.mime ? await miniatura(a.mime, a.dados) : undefined,
+      })));
+      enfileirarOuDespachar(id, { id: idMsg, mostrado: m.mostrado, enviado: m.enviado, imagens: m.imagens, anexos: vistos });
+    };
+    montar().catch((e) => patch(id, (x) => ({ ...x, items: [...x.items, { kind: "notice", tone: "error", text: `Não consegui enviar: ${e}` }] })));
+  }, [enfileirarOuDespachar, patch]);
+
+  const tirarDaFila = useCallback((id: string, msg: string) => {
+    patch(id, (x) => ({ ...x, fila: x.fila?.filter((m) => m.id !== msg) }));
+  }, [patch]);
+
+  /** Manda a próxima da fila, se o agente estiver livre. */
+  const proximaDaFila = useCallback((id: string) => {
+    const s = store.current.get(id);
+    const m = s?.fila?.[0];
+    if (!s || !m || s.status !== "idle") return;
+    patch(id, (x) => ({ ...x, fila: x.fila?.slice(1) }));
+    despachar(id, m);
+  }, [patch, despachar]);
+  proximaRef.current = proximaDaFila;
 
   /** Solta as mensagens que esperavam a preparação. */
   const soltarFila = useCallback((id: string, seguir = false) => {
@@ -573,6 +649,26 @@ export default function App() {
     return () => window.removeEventListener("focus", f);
   }, [patch]);
 
+  // Painel flutuante (specs/013, História 7): manda o que está rodando quando muda.
+  const painel = useMemo(() => JSON.stringify(linhasDoPainel(sessions)), [sessions]);
+  const painelRef = useRef(painel);
+  painelRef.current = painel;
+  useEffect(() => { emit("painel-estado", JSON.parse(painel)).catch(() => {}); }, [painel]);
+  useEffect(() => {
+    const a = listen("painel-pronto", () => { emit("painel-estado", JSON.parse(painelRef.current)).catch(() => {}); });
+    const b = listen<string>("painel-abrir", ({ payload }) => { invoke("focus_main").catch(() => {}); select(payload); });
+    return () => { a.then((f) => f()); b.then((f) => f()); };
+  }, [select]);
+  useEffect(() => {
+    const k = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === "o") { e.preventDefault(); alternarBolha(); }
+    };
+    window.addEventListener("keydown", k);
+    return () => window.removeEventListener("keydown", k);
+  }, []);
+  // Ícone ligado da última vez: volta ao abrir o Koda.
+  useEffect(() => { if (bolhaLigada()) mostrarBolha(true).catch(() => {}); }, []);
+
   const current = sessions.find((s) => s.localId === selected);
 
   return (
@@ -583,6 +679,7 @@ export default function App() {
         onView={(v) => setView(view === v ? "chat" : v)}
         comparacoes={comparacoes} cmpSel={view === "compare" ? cmpSel : null}
         onNewCmp={() => setShowNewCmp(true)} onCmp={(id) => { setCmpSel(id); setView("compare"); }}
+        onMarca={gravarMarca} onPainel={() => alternarBolha().catch((e) => setCmpAviso({ tone: "error", text: `Não consegui abrir o ícone flutuante: ${e}` }))}
         pedidos={pedidos} onResponder={(p, c) => answer(p.localId, p.requestId, c, "fila")}
       />
       <main className="main">
@@ -609,6 +706,10 @@ export default function App() {
           <Chat
             key={current.localId} s={current} home={home} showThinking={settings.showThinking}
             onSend={(t) => send(current.localId, t)}
+            onEnviar={(r) => enviarRascunho(current.localId, r)}
+            onTirarDaFila={(m) => tirarDaFila(current.localId, m)}
+            onFila={() => proximaDaFila(current.localId)}
+            onMarca={(m) => gravarMarca(current.localId, m)}
             onAnswer={(r, c, resp) => answer(current.localId, r, c, undefined, resp)}
             onInterrupt={() => interrupt(current.localId)}
             onStop={() => invoke("stop_process", { localId: current.localId })}
@@ -692,12 +793,16 @@ function usePref(key: string, init: string): [string, (v: string) => void] {
 }
 
 function Chat({
-  s, home, showThinking, onSend, onAnswer, onInterrupt, onStop, onOption, onNotice, onPreparar, onSeguir, onFecharPrep, onCancelarPrep, cmp, onVoltarCmp,
+  s, home, showThinking, onSend, onEnviar, onTirarDaFila, onFila, onMarca, onAnswer, onInterrupt, onStop, onOption, onNotice, onPreparar, onSeguir, onFecharPrep, onCancelarPrep, cmp, onVoltarCmp,
 }: {
   s: Session;
   home: string;
   showThinking: boolean;
   onSend: (t: string) => void;
+  onEnviar: (r: Rascunho) => string | void;
+  onTirarDaFila: (id: string) => void;
+  onFila: () => void;
+  onMarca: (m: Marca) => void;
   onAnswer: (requestId: string, c: "allow" | "always" | "deny", respostas?: Record<string, string>) => void;
   onInterrupt: () => void;
   onStop: () => void;
@@ -716,7 +821,21 @@ function Chat({
   useLayoutEffect(() => {
     const el = scroller.current;
     if (el && stick.current) el.scrollTop = el.scrollHeight;
-  }, [s.items, s.streaming, s.thinkBuf]);
+  }, [s.items, s.streaming, s.thinkBuf, s.fila]);
+
+  // Selecionar já copia (specs/013, História 6).
+  const [copiado, setCopiado] = useState(0);
+  useEffect(() => {
+    if (!copiado) return;
+    const t = setTimeout(() => setCopiado(0), 1200);
+    return () => clearTimeout(t);
+  }, [copiado]);
+  const copiarSelecao = () => {
+    if (getSettings().copiarAoSelecionar === false) return;
+    const t = window.getSelection()?.toString() ?? "";
+    if (t.trim()) navigator.clipboard.writeText(t).then(() => setCopiado(Date.now())).catch(() => {});
+  };
+  const [editarSessao, setEditarSessao] = useState(false);
 
   const items: Item[] = showThinking ? s.items : s.items.filter((i) => i.kind !== "thinking");
 
@@ -819,7 +938,9 @@ function Chat({
         {cmp && <button className="btn sm cmp-voltar" title={`Voltar para a comparação: ${cmp.tarefa}`} onClick={() => onVoltarCmp(cmp.id)}><Columns3 size={13} /> Comparação</button>}
         <KodaFace estado={kodaEstado(s)} size={28} title={KODA_LABEL[kodaEstado(s)]} />
         <div className="chat-title">
-          <h1>{s.title}</h1>
+          <h1 onDoubleClick={() => setEditarSessao(true)} title="Duplo clique para renomear">
+            {s.cor && <span className="cor-ponto" style={{ background: s.cor }} />}{s.title}
+          </h1>
           <div className="chat-sub">
             <EngineBadge engine={s.engine} size={13} /> {adapterOf(s.engine).label} <span className="sep">·</span>
             {rotuloDaPasta(s.cwd) && <><span className="mach-tag"><Server size={11} /> {rotuloDaPasta(s.cwd)}</span></>}
@@ -827,6 +948,8 @@ function Chat({
             {s.branch && <><GitBranch size={12} /> {s.branch}</>}
           </div>
         </div>
+        <button className="icon-btn" title="Nome e cor da sessão" onClick={() => setEditarSessao(true)}><Pencil size={14} /></button>
+        {editarSessao && <MenuSessao s={s} onSalvar={onMarca} onFechar={() => setEditarSessao(false)} />}
         <GastoChip s={s} onSend={onSend} />
         {s.live && <span className="live-pill">ao vivo</span>}
         {run?.urls[0] && <button className="btn sm run-url" title={run.urls.join("\n")} onClick={() => abrir(run.urls[0])}><ExternalLink size={13} /> Abrir no navegador</button>}
@@ -843,7 +966,7 @@ function Chat({
       <div className="chat-body">
       <div className="chat-col">
       <div
-        className="messages" ref={scroller}
+        className="messages" ref={scroller} onMouseUp={copiarSelecao}
         onScroll={(e) => {
           const el = e.currentTarget;
           stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
@@ -862,8 +985,19 @@ function Chat({
           {s.status === "running" && !s.streaming && !s.thinkBuf && (
             <div className="koda-working"><KodaFace estado="pensando" size={20} /> {adapterOf(s.engine).label} está pensando…</div>
           )}
+          {s.fila?.map((m) => (
+            <div key={m.id} className="msg user na-fila">
+              <div className="bubble">
+                <span className="fila-tag"><Clock size={11} /> na fila</span>
+                {m.resumo ?? (m.mostrado || m.anexos.map((a) => a.nome).join(", "))}
+              </div>
+              <button className="icon-btn sm" title="Tirar da fila" onClick={() => onTirarDaFila(m.id)}><X size={12} /></button>
+            </div>
+          ))}
+          {!!s.fila?.length && s.status === "idle" && <button className="btn sm fila-agora" onClick={onFila}>Enviar a fila agora</button>}
         </div>
       </div>
+      {copiado > 0 && <div className="copiado">Copiado</div>}
 
       {s.prep && <PrepBanner s={s} onVer={() => { setShowTerm("1"); setTabSel({ ...tabSel, [s.localId]: `${s.localId}-prep` }); }}
         onCancelar={onCancelarPrep}
@@ -877,7 +1011,7 @@ function Chat({
       )}
       {prepAberta && raiz && <PrepDialog raiz={raiz} nome={projectName(raiz, home)} onClose={() => setPrepAberta(false)} onSalvo={setCfg} />}
 
-      <Composer s={s} onSend={onSend} onInterrupt={onInterrupt} onOption={onOption} />
+      <Composer s={s} onSend={onEnviar} onInterrupt={onInterrupt} onOption={onOption} />
 
       {showTerm === "1" && (
         <div className="term-dock" style={{ height: +termH }}>
