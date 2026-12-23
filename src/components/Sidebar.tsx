@@ -105,15 +105,15 @@ export function Sidebar({
   const row = (s: Session) => (
     <button
       key={s.localId}
-      className={`row ${s.localId === selected && view === "chat" ? "sel" : ""} ${s.unread ? "unread" : ""}`}
+      className={`row ${s.localId === selected && view === "chat" ? "sel" : ""} ${s.unread ? "unread" : ""} ${s.cor ? "com-cor" : ""}`}
       onClick={() => onSelect(s.localId)}
       onDoubleClick={() => setEditando(s.localId)}
       onContextMenu={(e) => { e.preventDefault(); setEditando(s.localId); }}
-      style={s.cor ? { boxShadow: `inset 3px 0 0 ${s.cor}` } : undefined}
+      style={s.cor ? ({ "--cor": s.cor } as React.CSSProperties) : undefined}
       title={`${adapterOf(s.engine).label} · ${rotuloDaPasta(s.cwd) ? rotuloDaPasta(s.cwd) + ": " + separar(s.cwd).path : s.cwd}`}
     >
       <StatusDot s={s} />
-      <EngineBadge engine={s.engine} size={15} />
+      <EngineBadge engine={s.engine} size={18} />
       <span className="row-title">{s.title}</span>
       {s.status === "waiting"
         ? <span className="row-wait" title="Esperando você (permissão ou pergunta)">esperando</span>
@@ -143,7 +143,7 @@ export function Sidebar({
         <button className={`chip ${filter === "all" ? "sel" : ""}`} onClick={() => setFilter("all")}>Todos</button>
         {engines.map((e) => (
           <button key={e} className={`chip ${filter === e ? "sel" : ""}`} onClick={() => setFilter(filter === e ? "all" : e)} title={adapterOf(e).label}>
-            <EngineBadge engine={e} size={13} /> {adapterOf(e).label.split(" ")[0]}
+            <EngineBadge engine={e} size={15} /> {adapterOf(e).label.split(" ")[0]}
           </button>
         ))}
       </div>
