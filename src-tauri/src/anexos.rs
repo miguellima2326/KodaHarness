@@ -39,7 +39,7 @@ pub async fn salvar_anexo(nome: String, dados: String) -> Result<String, String>
 
 fn criar_painel(app: &AppHandle) -> Result<(), String> {
     let mut b = WebviewWindowBuilder::new(app, "painel", WebviewUrl::App("index.html".into()))
-        .title("Koda · rodando agora")
+        .title("Rodando")
         .inner_size(340.0, 320.0)
         .min_inner_size(260.0, 160.0)
         .always_on_top(true)
@@ -73,7 +73,10 @@ pub async fn bolha(app: AppHandle, ligar: bool, x: Option<f64>, y: Option<f64>) 
     let mut b = WebviewWindowBuilder::new(&app, "bolha", WebviewUrl::App("index.html".into()))
         .title("Koda")
         .inner_size(60.0, 60.0)
-        .resizable(false)
+        // No Linux, `resizable(false)` ignora tamanho pequeno (vira 200×200): trava por mínimo e máximo.
+        .min_inner_size(60.0, 60.0)
+        .max_inner_size(60.0, 60.0)
+        .maximizable(false)
         .decorations(false)
         .shadow(false)
         .always_on_top(true)
