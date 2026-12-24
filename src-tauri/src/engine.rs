@@ -8,6 +8,7 @@ use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Write};
 use std::path::PathBuf;
 use std::process::{Child, ChildStdin, Command, Stdio};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use tauri::{AppHandle, Emitter, State};
 
@@ -15,6 +16,8 @@ use crate::remote::{kill_remote_group, remote_script, ssh_command, RemoteOpts};
 use std::time::Duration;
 
 struct Live {
+    /// Distingue o processo atual de um anterior da mesma sessão.
+    geracao: u64,
     child: Child,
     stdin: ChildStdin,
     /// Sessão remota: destino ssh e o grupo de processos anunciado pela máquina (KODA_PID).
@@ -213,6 +216,8 @@ pub fn start_process(app: AppHandle, engines: State<Engines>, opts: StartOpts) -
     let stderr = child.stderr.take().unwrap();
     let stdin = child.stdin.take().unwrap();
     let id = opts.local_id.clone();
+    static GERACAO: AtomicU64 = AtomicU64::new(0);
+    let geracao = GERACAO.fetch_add(1, Ordering::Relaxed);
 
     {
         let (app, id, engines) = (app.clone(), id.clone(), engines.inner().clone());
@@ -224,14 +229,15 @@ pub fn start_process(app: AppHandle, engines: State<Engines>, opts: StartOpts) -
                     Err(_) => emit(&app, &id, "stderr", json!(line)),
                 }
             }
-            let code = engines
-                .0
-                .lock()
-                .unwrap()
-                .remove(&id)
-                .and_then(|mut l| l.child.wait().ok())
-                .and_then(|s| s.code());
-            emit(&app, &id, "exit", json!({ "code": code }));
+            // Só quem terminou sozinho avisa; o encerrado pelo app é tratado em `stop_process`.
+            let meu = {
+                let mut m = engines.0.lock().unwrap();
+                if m.get(&id).is_some_and(|l| l.geracao == geracao) { m.remove(&id) } else { None }
+            };
+            if let Some(mut l) = meu {
+                let code = l.child.wait().ok().and_then(|s| s.code());
+                emit(&app, &id, "exit", json!({ "code": code }));
+            }
         });
     }
     {
@@ -250,7 +256,7 @@ pub fn start_process(app: AppHandle, engines: State<Engines>, opts: StartOpts) -
         });
     }
     let remote = opts.remote.map(|r| (r.target, remote_pid));
-    engines.0.lock().unwrap().insert(id, Live { child, stdin, remote });
+    engines.0.lock().unwrap().insert(id, Live { geracao, child, stdin, remote });
     Ok(())
 }
 
@@ -265,7 +271,7 @@ pub fn write_stdin(engines: State<Engines>, local_id: String, msg: Value) -> Res
 }
 
 #[tauri::command]
-pub fn stop_process(engines: State<Engines>, local_id: String) -> Result<(), String> {
+pub fn stop_process(app: AppHandle, engines: State<Engines>, local_id: String, silencioso: Option<bool>) -> Result<(), String> {
     let live = engines.0.lock().unwrap().remove(&local_id);
     if let Some(mut live) = live {
         // Primeiro o grupo na máquina remota (em segundo plano), depois o ssh local.
@@ -273,6 +279,10 @@ pub fn stop_process(engines: State<Engines>, local_id: String) -> Result<(), Str
             std::thread::spawn(move || kill_remote_group(&target, pid, Duration::from_secs(8)));
         }
         kill_tree(&mut live.child);
+        // Num reinício não há o que avisar: o processo novo vem em seguida.
+        if silencioso != Some(true) {
+            emit(&app, &local_id, "exit", json!({ "code": Value::Null }));
+        }
     }
     Ok(())
 }

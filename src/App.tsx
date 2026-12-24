@@ -25,6 +25,7 @@ import { ChangesPanel } from "./components/Changes";
 import { Sidebar, projectName } from "./components/Sidebar";
 import { MessageItem, Markdown, GrupoDeAcoes } from "./components/Message";
 import { agrupar } from "./acoes-logic";
+import { comoAplicar } from "./opcao-logic";
 import { NewProject } from "./components/NewProject";
 import { Composer } from "./components/Composer";
 import { CelularAvisos } from "./components/Celular";
@@ -389,7 +390,7 @@ export default function App() {
         opts: { localId: id, program, args, cwd: s.cwd, env: parseEnv(cfg.env, homeRef.current) },
       });
     }
-    patch(id, (x) => ({ ...x, live: true, nova: undefined }));
+    patch(id, (x) => ({ ...x, live: true, nova: undefined, reiniciar: undefined }));
     adapter.onStarted?.(store.current.get(id)!, ctxFor(id));
   }, [patch, ctxFor]);
 
@@ -397,6 +398,12 @@ export default function App() {
   const entregar = useCallback(async (id: string, text: string, imagens?: NaFila["imagens"]) => {
     patch(id, (x) => ({ ...x, status: "running", updatedMs: Date.now(), turnStartMs: Date.now() }));
     try {
+      const antes = store.current.get(id)!;
+      // Reinício pedido por uma troca de modelo ou modo: retoma a mesma conversa no processo novo.
+      if (antes.live && antes.reiniciar) {
+        await invoke("stop_process", { localId: id, silencioso: true });
+        patch(id, (x) => ({ ...x, live: false }));
+      }
       if (!store.current.get(id)!.live) await start(id);
       const s = store.current.get(id)!;
       adapterOf(s.engine).send(s, text, ctxFor(id), imagens);
@@ -617,10 +624,8 @@ export default function App() {
     const s = store.current.get(id)!;
     const adapter = adapterOf(s.engine);
     if (s.live) {
-      if (adapter.restartOnOptionChange) {
-        // Reinicia na próxima mensagem, retomando a mesma conversa.
-        if (s.status === "idle") invoke("stop_process", { localId: id });
-      } else adapter.setOption?.(s, key, value, ctxFor(id));
+      if (comoAplicar(adapter, key, value) === "na-hora") adapter.setOption?.(s, key, value, ctxFor(id));
+      else patch(id, (x) => ({ ...x, reiniciar: true }));
     }
     save(id);
   }, [patch, ctxFor, save]);

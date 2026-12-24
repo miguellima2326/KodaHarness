@@ -72,6 +72,7 @@ export const claude: Adapter = {
   installHint: IS_WINDOWS ? "irm https://claude.ai/install.ps1 | iex  (no PowerShell)" : "curl -fsSL https://claude.ai/install.sh | bash",
   persist: false,
   restartOnOptionChange: true,
+  modoAoVivo: true,
   models: [
     { id: "default", label: "Padrão", hint: "O modelo configurado no Claude Code", icon: Sparkles },
     { id: "opus", label: "Opus", hint: "O mais capaz; consome mais do limite", icon: Gem },
@@ -101,6 +102,13 @@ export const claude: Adapter = {
   },
 
   imagens: true,
+
+  setOption(_s, _key, value, ctx) {
+    const mode = value === "manual" ? "default" : value;
+    // Se não der para escrever, o processo novo já nasce no modo certo.
+    ctx.write({ type: "control_request", request_id: `koda-modo-${crypto.randomUUID()}`, request: { subtype: "set_permission_mode", mode } })
+      .catch(() => ctx.patch((x) => ({ ...x, reiniciar: true })));
+  },
 
   send(_s, text, ctx, imagens) {
     const content = imagens?.length
@@ -187,6 +195,9 @@ export const claude: Adapter = {
       }
       case "control_response": {
         const r = msg.response;
+        // Modo recusado (ex.: Auto indisponível para o modelo): a pessoa precisa saber.
+        if (r?.request_id?.startsWith("koda-modo-") && r.subtype === "error")
+          return { ...s, items: [...s.items, { kind: "notice", tone: "error", text: `Não consegui trocar o modo: ${r.error}` }] };
         if (r?.request_id !== "koda-init" || r.subtype !== "success") return s;
         const lista = modelosClaude(r.response?.models);
         if (!lista.length) return s;
