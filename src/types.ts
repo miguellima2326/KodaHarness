@@ -64,6 +64,8 @@ export interface Session {
   permissionMode: string;
   unread: boolean;
   fila?: NaFila[];
+  /** Próxima mensagem prevista pelo agente (specs/015). */
+  sugestao?: string;
   /** Criada agora e o agente ainda não subiu: já aparece em "Ativas". */
   nova?: boolean;
   /** Cor escolhida à mão (só na tela; ver sessoes-logic). */
