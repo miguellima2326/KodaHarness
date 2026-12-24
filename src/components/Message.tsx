@@ -1,4 +1,6 @@
 import { memo, useEffect, useMemo, useRef, useState } from "react";
+import { useAtalhoDoCartao } from "../atalho";
+import { opcoesDoPedido } from "../atalho-logic";
 import { comOutro, ehPerguntaComOpcoes, escolher, faltam, lerPerguntas, montarRespostas, respondeNoClique, type Escolha } from "../pergunta-logic";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
@@ -175,7 +177,6 @@ export function QuestionCard({ item, onAnswer }: {
   const esRef = useRef(es);
   const mudar = (f: (x: Record<number, Escolha>) => Record<number, Escolha>) => { const x = f(esRef.current); esRef.current = x; setEs(x); return x; };
   const [foco, setFoco] = useState(0);
-  const raiz = useRef<HTMLDivElement>(null);
   const done = item.resolved;
   const falta = faltam(ps, es);
   const enviar = (x = esRef.current) => { if (!faltam(ps, x)) onAnswer("allow", montarRespostas(ps, x)); };
@@ -184,21 +185,17 @@ export function QuestionCard({ item, onAnswer }: {
     setFoco(i);
     if (respondeNoClique(ps)) enviar(x);
   };
-  // Teclado (FR-006): 1–9 escolhem na pergunta em foco, Enter responde. Só com o cartão na tela.
-  useEffect(() => {
-    if (done) return;
-    raiz.current?.scrollIntoView({ block: "nearest" });
-    const k = (e: KeyboardEvent) => {
-      const alvo = e.target as HTMLElement;
-      if (alvo?.closest?.("textarea, input:not([type=checkbox]):not([type=radio])")) return;
-      const p = ps[foco];
-      const n = Number(e.key);
-      if (p && n >= 1 && n <= Math.min(9, p.options.length) && !e.ctrlKey && !e.metaKey && !e.altKey) { e.preventDefault(); clicar(foco, p.options[n - 1].label); }
-      else if (e.key === "Enter" && !e.shiftKey && !falta && raiz.current?.contains(document.activeElement ?? null)) { e.preventDefault(); enviar(); }
-    };
-    window.addEventListener("keydown", k);
-    return () => window.removeEventListener("keydown", k);
+  // Teclado (specs/012 e 019): 1–9 escolhem na pergunta em foco, Enter responde.
+  const raiz = useAtalhoDoCartao(!done && ps.length > 0, (n) => {
+    if (n === "enter") { if (falta) return false; enviar(); return true; }
+    const p = ps[foco];
+    if (!p || n > p.options.length) return false;
+    clicar(foco, p.options[n - 1].label);
+    // Opção única: já vai para a próxima pergunta.
+    if (!p.multiSelect && foco < ps.length - 1) setFoco(foco + 1);
+    return true;
   });
+  useEffect(() => { if (!done) raiz.current?.scrollIntoView({ block: "nearest" }); }, [done]);
 
   if (!ps.length) return <PermissionCardSemPerguntas item={item} onAnswer={onAnswer} />;
   if (done) {
@@ -216,7 +213,7 @@ export function QuestionCard({ item, onAnswer }: {
     );
   }
   return (
-    <div className="perm pergunta" ref={raiz} tabIndex={-1}>
+    <div className="perm pergunta" ref={raiz} data-atalho tabIndex={-1}>
       <div className="perm-head"><MessageCircleQuestion size={15} /><b>{ps.length === 1 ? "O agente tem uma pergunta" : `O agente tem ${ps.length} perguntas`}</b></div>
       {ps.map((p, i) => (
         <div key={i} className={`pergunta-bloco ${foco === i ? "foco" : ""}`} onFocus={() => setFoco(i)} onMouseDown={() => setFoco(i)}>
@@ -268,8 +265,16 @@ export function PermissionCard({
   const done = item.resolved;
   const patches = useMemo(() => patchesFor(item.toolName, item.input), [item.toolName, item.input]);
   const cmd = item.input?.command;
+  const opcoes = opcoesDoPedido(!!item.canAlways);
+  const raiz = useAtalhoDoCartao(!done, (n) => {
+    const escolha = n === "enter" ? undefined : opcoes[n - 1];
+    if (!escolha) return false;
+    onAnswer(escolha);
+    return true;
+  });
+  const tecla = (e: "allow" | "always" | "deny") => <kbd className="atalho">{opcoes.indexOf(e) + 1}</kbd>;
   return (
-    <div className={`perm ${done ? "done" : ""}`}>
+    <div className={`perm ${done ? "done" : ""}`} ref={raiz} data-atalho={done ? undefined : true}>
       <div className="perm-head">
         <ShieldAlert size={15} />
         <b>{item.toolName}</b>
@@ -289,11 +294,11 @@ export function PermissionCard({
         </div>
       ) : (
         <div className="perm-actions">
-          <button className="btn primary" onClick={() => onAnswer("allow")}><Check size={14} /> Permitir</button>
+          <button className="btn primary" onClick={() => onAnswer("allow")}>{tecla("allow")} <Check size={14} /> Permitir</button>
           {item.canAlways ? (
-            <button className="btn" onClick={() => onAnswer("always")}><CheckCheck size={14} /> Sempre</button>
+            <button className="btn" onClick={() => onAnswer("always")}>{tecla("always")} <CheckCheck size={14} /> Sempre</button>
           ) : null}
-          <button className="btn danger" onClick={() => onAnswer("deny")}><X size={14} /> Negar</button>
+          <button className="btn danger" onClick={() => onAnswer("deny")}>{tecla("deny")} <X size={14} /> Negar</button>
         </div>
       )}
     </div>
