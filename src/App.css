@@ -1219,5 +1219,5 @@ button.link { color: var(--accent); text-decoration: underline; padding: 0; font
 .cel-ajuda { margin: 4px 0 16px; border: 1px solid var(--line); border-radius: 10px; padding: 10px 14px; color: var(--muted); font-size: 13px; line-height: 1.6; }
 .cel-ajuda summary { cursor: pointer; color: var(--text); }
 .cel-ajuda code { user-select: text; font-family: var(--mono); font-size: 12px; color: var(--text); }
-.cel-ajuda .cel-cmd { display: block; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; word-break: break-all; }
+.cel-ajuda .cel-cmd { display: block; margin: 4px 0; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; word-break: break-all; }
 .cel-ajuda li { margin-bottom: 4px; }
