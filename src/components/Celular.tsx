@@ -5,28 +5,90 @@ import { lerCelular, useCelular } from "../celular";
 
 const PORTA = 47123;
 
-/** Passo a passo na própria tela, com os comandos já da rede escolhida. */
+type SistemaPc = "linux" | "windows" | "mac";
+type SistemaCel = "android" | "iphone";
+
+const sistemaDoPc = (): SistemaPc => (/Windows/i.test(navigator.userAgent) ? "windows" : /Mac/i.test(navigator.userAgent) ? "mac" : "linux");
+
+const Cmd = ({ children }: { children: string }) => <code className="cel-cmd">{children}</code>;
+
+function Abas<T extends string>({ opcoes, valor, onChange }: { opcoes: [T, string][]; valor: T; onChange: (v: T) => void }) {
+  return (
+    <div className="cel-redes">
+      {opcoes.map(([id, nome]) => <button key={id} type="button" className={`chip ${valor === id ? "sel" : ""}`} onClick={() => onChange(id)}>{nome}</button>)}
+    </div>
+  );
+}
+
+/** Passo a passo na própria tela, por plataforma (comandos da documentação do NetBird). */
 function ComoUsar({ rede }: { rede?: { nome: string; vpn: boolean } }) {
-  const linux = /Linux/i.test(navigator.userAgent);
-  const placa = rede?.vpn ? rede.nome : "wt0";
+  const [pc, setPc] = useState<SistemaPc>(sistemaDoPc);
+  const [cel, setCel] = useState<SistemaCel>("android");
+  const placa = rede?.nome ?? "wt0";
   return (
     <details className="cel-ajuda">
       <summary>Como usar, em casa e fora (VPN)</summary>
       <p><b>Em casa, pelo Wi-Fi:</b> escolha a rede do Wi-Fi, ligue o acesso e clique em “Parear um celular”. O celular precisa estar no mesmo Wi-Fi.</p>
       <p><b>De qualquer lugar:</b> uma VPN liga o PC e o celular numa rede particular e criptografada. Com o NetBird:</p>
-      <ol>
-        <li>Instale o NetBird no PC (<code>docs.netbird.io/get-started/install</code>) e rode <code>netbird up</code> para entrar na conta.</li>
-        <li>Instale o app do NetBird no celular, entre na <b>mesma conta</b> e conecte.</li>
-        <li>Volte aqui, desligue o acesso, escolha a rede marcada como <b>VPN</b>, ligue e pareie de novo (o endereço muda).</li>
-        <li>Para conferir, desligue o Wi-Fi do celular e abra a página pelos dados móveis.</li>
-      </ol>
-      {linux && (
+
+      <div className="field-label">1. No computador</div>
+      <Abas opcoes={[["linux", "Linux"], ["windows", "Windows"], ["mac", "macOS"]]} valor={pc} onChange={setPc} />
+      {pc === "linux" && (
         <>
-          <p><b>A página não abre?</b> Se o PC usa o firewall ufw, libere a porta na rede escolhida:</p>
-          <code className="cel-cmd">sudo ufw allow in on {rede?.nome ?? placa} to any port {PORTA} proto tcp</code>
-          <p className="faint">Para fechar depois, use o mesmo comando com <code>sudo ufw delete allow …</code></p>
+          <p>Arch (pacote do AUR):</p>
+          <Cmd>yay -S netbird</Cmd>
+          <Cmd>sudo systemctl enable --now netbird@main.service</Cmd>
+          <p>Ubuntu, Debian, Fedora e outros:</p>
+          <Cmd>curl -fsSL https://pkgs.netbird.io/install.sh | sh</Cmd>
+          <p>Depois, entre na conta (abre o navegador):</p>
+          <Cmd>netbird up</Cmd>
         </>
       )}
+      {pc === "windows" && (
+        <ol>
+          <li>Baixe o instalador em <code>https://pkgs.netbird.io/windows/x64</code> e instale.</li>
+          <li>Abra o NetBird na bandeja, clique em <b>Connect</b> e entre na conta.</li>
+        </ol>
+      )}
+      {pc === "mac" && (
+        <ol>
+          <li>Baixe o instalador para Apple Silicon em <code>https://pkgs.netbird.io/macos/arm64</code> (Intel: <code>…/macos/amd64</code>).</li>
+          <li>Abra o NetBird, clique em <b>Connect</b> e entre na conta.</li>
+        </ol>
+      )}
+
+      <div className="field-label">2. No celular</div>
+      <Abas opcoes={[["android", "Android"], ["iphone", "iPhone"]]} valor={cel} onChange={setCel} />
+      <ol>
+        <li>Instale o app do NetBird pela {cel === "android" ? "Google Play" : "App Store"}.</li>
+        <li>Abra, toque no botão de conectar e aceite a permissão de VPN.</li>
+        <li>Entre na <b>mesma conta</b> do computador.</li>
+      </ol>
+
+      <div className="field-label">3. No Koda</div>
+      <ol>
+        <li>Desligue o acesso, escolha a rede marcada como <b>VPN</b>, ligue e pareie de novo (o endereço muda).</li>
+        <li>Para conferir, desligue o Wi-Fi do celular e abra a página pelos dados móveis.</li>
+      </ol>
+
+      <div className="field-label">A página não abre? Firewall do computador</div>
+      {pc === "linux" && (
+        <>
+          <p>Com ufw, libere a porta na rede escolhida (para fechar depois: <code>sudo ufw delete allow …</code> com o mesmo resto):</p>
+          <Cmd>{`sudo ufw allow in on ${placa} to any port ${PORTA} proto tcp`}</Cmd>
+          <p>Com firewalld (Fedora), vale até reiniciar:</p>
+          <Cmd>{`sudo firewall-cmd --add-port=${PORTA}/tcp`}</Cmd>
+        </>
+      )}
+      {pc === "windows" && (
+        <>
+          <p>Se o Windows perguntar, permita o Koda. Ou, num terminal como administrador:</p>
+          <Cmd>{`netsh advfirewall firewall add rule name="Koda celular" dir=in action=allow protocol=TCP localport=${PORTA}`}</Cmd>
+          <p>Para fechar depois:</p>
+          <Cmd>netsh advfirewall firewall delete rule name="Koda celular"</Cmd>
+        </>
+      )}
+      {pc === "mac" && <p>Se o macOS perguntar se o Koda pode receber conexões, clique em <b>Permitir</b>. Também em Ajustes do Sistema &gt; Rede &gt; Firewall &gt; Opções.</p>}
       <p className="faint">Qualquer outra VPN também serve (WireGuard, ZeroTier): é só escolher a rede dela.</p>
     </details>
   );
