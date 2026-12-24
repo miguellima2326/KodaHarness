@@ -24,7 +24,7 @@ test("situação do Codex: adaptador, login", () => {
   assert.deepEqual(situacao("codex", { bin: "/x", adaptador: "/a", status: ok("Logged in using ChatGPT") }), { estado: "pronto", detalhe: "conta ChatGPT" });
   assert.equal(situacao("codex", { bin: "/x", adaptador: "/a", status: ok("Not logged in", 1) }).estado, "falta-entrar");
   assert.equal(comandoInstalar("codex", false, { bin: "/x", adaptador: null }), ADAPTADOR_CODEX);
-  assert.match(comandoInstalar("codex", false, { bin: null }), /@openai\/codex @zed-industries\/codex-acp/);
+  assert.match(comandoInstalar("codex", false, { bin: null }), /@openai\/codex @agentclientprotocol\/codex-acp/);
 });
 
 test("situação do OpenCode: pronto mesmo sem conta", () => {

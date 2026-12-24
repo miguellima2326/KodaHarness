@@ -88,7 +88,7 @@ Se preferir o terminal: instale e faça login em pelo menos um. O Koda encontra 
 |---|---|---|---|
 | **Claude Code** | `curl -fsSL https://claude.ai/install.sh \| bash` | `irm https://claude.ai/install.ps1 \| iex` | `claude` (assinatura Pro/Max ou API) |
 | **OpenCode** | `curl -fsSL https://opencode.ai/install \| bash` | `npm i -g opencode-ai` | `opencode auth login` (tem modelos grátis) |
-| **Codex** | `npm i -g @openai/codex @zed-industries/codex-acp` | igual | `codex login` |
+| **Codex** | `npm i -g @openai/codex @agentclientprotocol/codex-acp` | igual | `codex login` |
 | **Antigravity** | `curl -fsSL https://antigravity.google/cli/install.sh \| bash` | `irm https://antigravity.google/cli/install.ps1 \| iex` | `agy login` (versões antigas: no primeiro uso) |
 
 O Codex vem desativado por padrão; a tela **Agentes prontos?** liga ele sozinha quando fica pronto.

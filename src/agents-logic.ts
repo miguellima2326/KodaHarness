@@ -23,7 +23,7 @@ export const RECEITAS: Record<Agente, Receita> = {
     docs: "https://docs.claude.com/en/docs/claude-code/setup",
   },
   codex: {
-    instalar: { unix: "npm i -g @openai/codex @zed-industries/codex-acp", windows: "npm i -g @openai/codex @zed-industries/codex-acp" },
+    instalar: { unix: "npm uninstall -g @zed-industries/codex-acp; npm i -g @openai/codex @agentclientprotocol/codex-acp", windows: "npm uninstall -g @zed-industries/codex-acp; npm i -g @openai/codex @agentclientprotocol/codex-acp" },
     precisa: "npm",
     entrar: "codex login",
     docs: "https://developers.openai.com/codex/cli",
@@ -41,7 +41,8 @@ export const RECEITAS: Record<Agente, Receita> = {
   },
 };
 
-export const ADAPTADOR_CODEX = "npm i -g @zed-industries/codex-acp";
+// O pacote antigo foi descontinuado e usa o mesmo nome de programa: sai antes.
+export const ADAPTADOR_CODEX = "npm uninstall -g @zed-industries/codex-acp; npm i -g @agentclientprotocol/codex-acp";
 
 export function comandoInstalar(a: Agente, windows: boolean, s?: Sondagem): string {
   if (a === "codex" && s?.bin && !s.adaptador) return ADAPTADOR_CODEX;
