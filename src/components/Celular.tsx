@@ -3,6 +3,35 @@ import { invoke } from "@tauri-apps/api/core";
 import { AlertCircle, Smartphone, Trash2 } from "lucide-react";
 import { lerCelular, useCelular } from "../celular";
 
+const PORTA = 47123;
+
+/** Passo a passo na própria tela, com os comandos já da rede escolhida. */
+function ComoUsar({ rede }: { rede?: { nome: string; vpn: boolean } }) {
+  const linux = /Linux/i.test(navigator.userAgent);
+  const placa = rede?.vpn ? rede.nome : "wt0";
+  return (
+    <details className="cel-ajuda">
+      <summary>Como usar, em casa e fora (VPN)</summary>
+      <p><b>Em casa, pelo Wi-Fi:</b> escolha a rede do Wi-Fi, ligue o acesso e clique em “Parear um celular”. O celular precisa estar no mesmo Wi-Fi.</p>
+      <p><b>De qualquer lugar:</b> uma VPN liga o PC e o celular numa rede particular e criptografada. Com o NetBird:</p>
+      <ol>
+        <li>Instale o NetBird no PC (<code>docs.netbird.io/get-started/install</code>) e rode <code>netbird up</code> para entrar na conta.</li>
+        <li>Instale o app do NetBird no celular, entre na <b>mesma conta</b> e conecte.</li>
+        <li>Volte aqui, desligue o acesso, escolha a rede marcada como <b>VPN</b>, ligue e pareie de novo (o endereço muda).</li>
+        <li>Para conferir, desligue o Wi-Fi do celular e abra a página pelos dados móveis.</li>
+      </ol>
+      {linux && (
+        <>
+          <p><b>A página não abre?</b> Se o PC usa o firewall ufw, libere a porta na rede escolhida:</p>
+          <code className="cel-cmd">sudo ufw allow in on {rede?.nome ?? placa} to any port {PORTA} proto tcp</code>
+          <p className="faint">Para fechar depois, use o mesmo comando com <code>sudo ufw delete allow …</code></p>
+        </>
+      )}
+      <p className="faint">Qualquer outra VPN também serve (WireGuard, ZeroTier): é só escolher a rede dela.</p>
+    </details>
+  );
+}
+
 /** Configurações > Celular (specs/017). */
 export function CelularSettings() {
   const e = useCelular();
@@ -47,6 +76,7 @@ export function CelularSettings() {
           <code>{qr.url}</code>
         </div>
       )}
+      <ComoUsar rede={escolhida} />
       <div className="field-label">Aparelhos</div>
       {!e.aparelhos.length && <p className="faint">Nenhum pareado.</p>}
       {e.aparelhos.map((a) => (
