@@ -3,6 +3,7 @@ mod engine;
 mod files;
 mod attention;
 mod aviso_botoes;
+mod celular;
 mod usage;
 mod history;
 mod pty;
@@ -24,6 +25,7 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .manage(engine::Engines::default())
         .manage(pty::Terms::default())
+        .manage(celular::Celular::default())
         .invoke_handler(tauri::generate_handler![
             home_dir,
             history::list_sessions,
@@ -55,6 +57,14 @@ pub fn run() {
             anexos::salvar_anexo,
             anexos::alternar_bolha,
             anexos::alternar_painel,
+            celular::celular_estado,
+            celular::celular_ligar,
+            celular::celular_desligar,
+            celular::celular_qr,
+            celular::celular_decidir,
+            celular::celular_remover,
+            celular::celular_publicar,
+            celular::celular_resultado,
         ])
         // Fechou a janela principal: o ícone e o painel flutuantes não ficam sozinhos (specs/013).
         .on_window_event(|w, e| {
