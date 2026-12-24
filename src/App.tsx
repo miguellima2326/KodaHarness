@@ -690,6 +690,7 @@ export default function App() {
   usePonteCelular({
     sessoes: sessions, sessao: (id) => store.current.get(id), carregar,
     enviar: (id, t) => send(id, t), interromper: interrupt,
+    modelo: (id, v) => setOption(id, "model", v), tirarDaFila,
     responder: (id, pedido, escolha, respostas) => answer(id, pedido, escolha, undefined, respostas),
   });
   useEffect(() => {

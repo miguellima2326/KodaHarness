@@ -19,6 +19,35 @@ function botao(texto, ao, classe) {
   b.onclick = ao;
   return b;
 }
+function md(no) {
+  if (typeof no === "string") return document.createTextNode(no);
+  const [tag, filhos, extra] = no;
+  const e = document.createElement(tag);
+  if (tag === "a") { e.href = extra; e.target = "_blank"; e.rel = "noopener noreferrer"; }
+  if (tag === "ol" && extra > 1) e.start = extra;
+  e.append(...filhos.map(md));
+  return e;
+}
+// Só a resposta do agente é formatada; o que a pessoa escreveu fica como foi digitado.
+function mensagem(i) {
+  if (i.tipo !== "text" && i.tipo !== "compact") return el("div", "msg " + i.tipo, i.texto);
+  const d = el("div", "msg md " + i.tipo);
+  d.append(...mdBlocos(i.texto).map(md));
+  return d;
+}
+function barra(s, conversa) {
+  const modelos = conversa?.modelos || [];
+  $("barra").hidden = !s || s.bloqueada || modelos.length < 2;
+  if ($("barra").hidden || s.status !== "idle") $("opcoes").hidden = true;
+  if ($("barra").hidden) return;
+  $("modelo").disabled = s.status !== "idle";
+  $("modelo").textContent = "Modelo: " + (modelos.find((m) => m.id === conversa.modelo)?.label || conversa.modelo) + " ▾";
+  $("opcoes").replaceChildren(...modelos.map((m) => botao(m.label, async () => {
+    $("opcoes").hidden = true;
+    await comando({ tipo: "modelo", sessao: aberta, valor: m.id });
+    ultimo = "";
+  }, m.id === conversa.modelo ? "marcada" : "")));
+}
 function aviso(t) {
   $("aviso").hidden = !t;
   $("aviso").textContent = t || "";
@@ -125,6 +154,7 @@ function desenhar(estado) {
   $("titulo").textContent = aberta ? s?.titulo || "Sessão" : "Koda";
   $("parar").hidden = !s || s.status === "idle";
   $("envio").hidden = !s || s.bloqueada;
+  barra(s, estado.conversa);
   if (!aberta) {
     tela.replaceChildren(...lista.map((x) => {
       const b = botao("", () => { aberta = x.id; ultimo = ""; atualizar(); }, "sessao" + (x.status === "waiting" ? " esperando" : ""));
@@ -139,8 +169,14 @@ function desenhar(estado) {
   const nos = [];
   if (s?.bloqueada) nos.push(el("div", "fraco", "Sessão em modo Sem travas: aqui é só leitura e parar."));
   if (!conversa) nos.push(el("p", "fraco", "Carregando…"));
-  for (const i of conversa?.itens || []) nos.push(i.tipo === "pedido" ? cartao(i, s?.bloqueada) : el("div", "msg " + i.tipo, i.texto));
+  for (const i of conversa?.itens || []) nos.push(i.tipo === "pedido" ? cartao(i, s?.bloqueada) : mensagem(i));
   if (s?.status === "running") nos.push(el("div", "fraco", "Trabalhando…"));
+  for (const m of conversa?.fila || []) {
+    const item = el("div", "fila");
+    item.append(el("small", "", "Na fila"), el("span", "", m.texto));
+    if (!s?.bloqueada) item.append(botao("Tirar", () => comando({ tipo: "tirar_fila", sessao: aberta, msg: m.id })));
+    nos.push(item);
+  }
   tela.replaceChildren(...nos);
   if (noFim) tela.scrollTop = tela.scrollHeight;
 }
@@ -159,13 +195,14 @@ async function atualizar() {
   } catch (e) {
     if (e.status === 401) {
       ultimo = "";
-      $("envio").hidden = $("parar").hidden = $("voltar").hidden = true;
+      $("envio").hidden = $("barra").hidden = $("parar").hidden = $("voltar").hidden = true;
       tela.replaceChildren(el("p", "", "Este aparelho não está pareado. No Koda, abra Configurações > Celular e leia o QR code."));
     } else aviso("Sem conexão com o Koda. Confira a VPN e se o app está aberto.");
   }
 }
 
-$("voltar").onclick = () => { aberta = null; ultimo = ""; aviso(""); atualizar(); };
+$("voltar").onclick = () => { $("opcoes").hidden = true; aberta = null; ultimo = ""; aviso(""); atualizar(); };
+$("modelo").onclick = () => { $("opcoes").hidden = !$("opcoes").hidden; };
 $("parar").onclick = () => comando({ tipo: "interromper", sessao: aberta });
 $("envio").onsubmit = async (e) => {
   e.preventDefault();

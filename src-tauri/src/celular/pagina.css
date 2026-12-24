@@ -25,3 +25,24 @@ input, textarea { font: inherit; color: var(--texto); background: var(--painel);
 #envio { display: flex; gap: 8px; padding: 10px 12px calc(10px + env(safe-area-inset-bottom)); border-top: 1px solid var(--linha); }
 #envio textarea { flex: 1; resize: none; }
 .numero { font-size: 40px; letter-spacing: 8px; text-align: center; color: var(--limao); }
+
+.msg.md { white-space: normal; }
+.md > * { margin: 0 0 8px; }
+.md > *:last-child { margin-bottom: 0; }
+.md p, .md li { white-space: pre-wrap; }
+.md h3 { font-size: 16px; }
+.md ul, .md ol { padding-left: 22px; }
+.md code { font: 13px/1.4 ui-monospace, monospace; background: #101115; padding: 1px 5px; border-radius: 5px; }
+.md pre { font: 12px/1.45 ui-monospace, monospace; background: #101115; border: 1px solid var(--linha); border-radius: 8px; padding: 10px; overflow-x: auto; white-space: pre; }
+.md table { display: block; overflow-x: auto; border-collapse: collapse; font-size: 13px; }
+.md th, .md td { border: 1px solid var(--linha); padding: 5px 8px; text-align: left; vertical-align: top; min-width: 90px; }
+.md a { color: var(--limao); }
+.fila { align-self: flex-end; max-width: 88%; display: flex; align-items: center; gap: 8px; border: 1px dashed var(--linha); border-radius: 12px; padding: 6px 10px; }
+.fila small { color: var(--fraco); }
+.fila button { padding: 4px 10px; font-size: 13px; }
+#barra { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; padding: 8px 12px 0; border-top: 1px solid var(--linha); font-size: 13px; }
+#barra > button { padding: 5px 10px; }
+#opcoes { display: flex; flex-direction: column; align-self: stretch; gap: 4px; max-height: 40vh; overflow-y: auto; }
+#opcoes button { flex: none; text-align: left; }
+#opcoes button.marcada { border-color: var(--limao); }
+#barra + #envio { border-top: 0; }
