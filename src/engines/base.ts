@@ -33,6 +33,8 @@ export interface Adapter {
   persist: boolean;
   /** Trocar modelo/modo exige reiniciar o processo. */
   restartOnOptionChange: boolean;
+  /** Mesmo assim, o modo de permissão troca com o processo rodando (por `setOption`). */
+  modoAoVivo?: boolean;
   models: Option[];
   modes: Option[];
   command(s: Session, cfg: EngineSettings): { program: string; args: string[] };

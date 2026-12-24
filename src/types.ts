@@ -60,6 +60,8 @@ export interface Session {
   status: Status;
   live: boolean;
   loaded: boolean;
+  /** Modelo ou modo mudou e o processo atual não sabe: reinicia antes da próxima mensagem. */
+  reiniciar?: boolean;
   model: string;
   permissionMode: string;
   unread: boolean;
