@@ -408,6 +408,7 @@ export default function App() {
       title: x.title === "Nova sessão" ? (m.resumo ?? (m.mostrado || m.anexos[0]?.nome || x.title)).slice(0, 60) : x.title,
       items: [...x.items, { kind: "user", text: m.mostrado, resumo: m.resumo, anexos: m.anexos.length ? m.anexos : undefined }],
       rascunho: undefined,
+      sugestao: undefined,
       prep: esperando && x.prep ? { ...x.prep, fila: [...(x.prep.fila ?? []), m.enviado] } : x.prep,
     }));
     // Durante a preparação a mensagem espera (specs/006, FR-004).

@@ -1,5 +1,7 @@
 import { Sparkles, Gem, Scale, Zap, Hand, FilePen, Map as MapIcon, ShieldOff, Wand2 } from "lucide-react";
 import type { Item } from "../types";
+import { separar } from "../remote-logic";
+import { comSugestao } from "../sugestao-logic";
 import { cacheCommands, cacheModels } from "../settings";
 import { modelosClaude } from "../agents-logic";
 import { usoClaude } from "../usage-logic";
@@ -89,6 +91,8 @@ export const claude: Adapter = {
       "-p", "--input-format", "stream-json", "--output-format", "stream-json",
       "--verbose", "--include-partial-messages", "--permission-prompt-tool", "stdio",
     ];
+    // Só local: um claude antigo na máquina remota não aceitaria a opção (specs/015).
+    if (!separar(s.cwd).machineId) args.push("--prompt-suggestions", "true");
     if (s.remoteId) args.push("--resume", s.remoteId);
     if (s.model && s.model !== "default") args.push("--model", s.model);
     const mode = s.permissionMode === "manual" ? "default" : s.permissionMode;
@@ -149,7 +153,7 @@ export const claude: Adapter = {
       case "conversation_reset":
         return {
           ...s, remoteId: msg.new_conversation_id ?? s.remoteId, path: undefined, streaming: "", thinkBuf: "",
-          gasto: undefined, items: [{ kind: "notice", tone: "info", text: "Conversa limpa. O agente não lembra mais do que veio antes." }],
+          gasto: undefined, sugestao: undefined, items: [{ kind: "notice", tone: "info", text: "Conversa limpa. O agente não lembra mais do que veio antes." }],
         };
       case "stream_event": {
         const ev = msg.event;
@@ -190,6 +194,8 @@ export const claude: Adapter = {
         const icone = (id: string) => id === "default" ? Sparkles : /opus|fable/.test(id) ? Gem : /haiku/.test(id) ? Zap : Scale;
         return { ...s, dynModels: lista.map((m) => ({ ...m, icon: icone(m.id) })) };
       }
+      case "prompt_suggestion":
+        return comSugestao(s, msg.suggestion);
       case "rate_limit_event": {
         fx.usage = usoClaude(msg.rate_limit_info) ?? undefined;
         return s;

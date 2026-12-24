@@ -10,6 +10,7 @@ import { EngineBadge } from "./EngineBadge";
 import { ehColagemGrande, marcadorDe, vazio, type Anexo, type Rascunho } from "../envio-logic";
 import { guardarRascunho, lerRascunho, temRascunho } from "../rascunhos";
 import { anexoColado, anexoDoCaminho } from "../anexar";
+import { sugestaoVisivel } from "../sugestao-logic";
 
 export function Composer({
   s, onSend, onInterrupt, onOption,
@@ -126,13 +127,14 @@ export function Composer({
     el.style.height = Math.min(el.scrollHeight, 260) + "px";
   };
 
+  const sugestao = sugestaoVisivel(s, vazio(r));
+
   const complete = (c: SlashCommand) => {
     setText(`/${c.name} `);
     setTimeout(() => { ta.current?.focus(); resize(); });
   };
 
-  const submit = () => {
-    const x = atual.current;
+  const submit = (x: Rascunho = atual.current) => {
     if (vazio(x)) return;
     const falha = onSend(x);
     if (falha) { setErro(falha); return; }
@@ -184,7 +186,7 @@ export function Composer({
         {erro && <div className="composer-erro">{erro}</div>}
         <textarea
           ref={ta} rows={1} value={text}
-          placeholder={busy ? `${adapter.label} está trabalhando… Enter põe na fila` : `Mensagem para ${adapter.label} — digite / para comandos`}
+          placeholder={sugestao ? `${sugestao}   ⇥ Tab envia` : busy ? `${adapter.label} está trabalhando… Enter põe na fila` : `Mensagem para ${adapter.label} — digite / para comandos`}
           onPaste={colar}
           onChange={(e) => { setText(e.target.value); setDismissed(false); resize(); }}
           onKeyDown={(e) => {
@@ -196,6 +198,7 @@ export function Composer({
               }
               if (e.key === "Escape") { e.preventDefault(); setDismissed(true); return; }
             }
+            if (e.key === "Tab" && !e.shiftKey && sugestao) { e.preventDefault(); submit({ texto: sugestao, colados: [], anexos: [] }); return; }
             if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); submit(); }
             if (e.key === "Escape" && busy) onInterrupt();
           }}
@@ -213,7 +216,7 @@ export function Composer({
           <span className="grow" />
           {busy && <button className="send stop" title="Interromper (Esc)" onClick={onInterrupt}><Square size={14} /></button>}
           {(!busy || !vazio(r)) && (
-            <button className="send" title={busy ? "Pôr na fila (Enter)" : "Enviar (Enter)"} disabled={vazio(r)} onClick={submit}><ArrowUp size={16} /></button>
+            <button className="send" title={busy ? "Pôr na fila (Enter)" : "Enviar (Enter)"} disabled={vazio(r)} onClick={() => submit()}><ArrowUp size={16} /></button>
           )}
         </div>
       </div>
