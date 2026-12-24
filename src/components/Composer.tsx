@@ -7,6 +7,7 @@ import { adapterOf, modeOptions, modelOptions } from "../engines";
 import { cachedCommands } from "../settings";
 import { Select } from "./Select";
 import { EngineBadge } from "./EngineBadge";
+import { historico, navegar, type Posicao } from "../historico-logic";
 import { ehColagemGrande, marcadorDe, vazio, type Anexo, type Rascunho } from "../envio-logic";
 import { guardarRascunho, lerRascunho, temRascunho } from "../rascunhos";
 import { anexoColado, anexoDoCaminho } from "../anexar";
@@ -36,12 +37,14 @@ export function Composer({
   const [sobre, setSobre] = useState(false);
   const [editando, setEditando] = useState<number | null>(null);
   const [hi, setHi] = useState(0);
+  // Onde as setas estão no histórico (specs/016).
+  const posHist = useRef<Posicao | null>(null);
   const [dismissed, setDismissed] = useState(false);
   const ta = useRef<HTMLTextAreaElement>(null);
   const busy = s.status !== "idle";
   const adapter = adapterOf(s.engine);
 
-  useEffect(() => { ta.current?.focus(); setTimeout(() => resize()); }, [s.localId]);
+  useEffect(() => { posHist.current = null; ta.current?.focus(); setTimeout(() => resize()); }, [s.localId]);
 
   const juntar = (novos: Anexo[]) => mudar((x) => ({ ...x, anexos: [...x.anexos, ...novos.filter((n) => !x.anexos.some((a) => a.caminho && a.caminho === n.caminho))] }));
   const anexarCaminhos = async (caminhos: string[]) => {
@@ -134,6 +137,7 @@ export function Composer({
   const submit = () => {
     const x = atual.current;
     if (vazio(x)) return;
+    posHist.current = null;
     const falha = onSend(x);
     if (falha) { setErro(falha); return; }
     setErro("");
@@ -188,6 +192,18 @@ export function Composer({
           onPaste={colar}
           onChange={(e) => { setText(e.target.value); setDismissed(false); resize(); }}
           onKeyDown={(e) => {
+            if (!matches.length && (e.key === "ArrowUp" || e.key === "ArrowDown") && !e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey) {
+              const el = e.currentTarget;
+              const r2 = navegar(historico(s.items, s.fila), posHist.current, { texto: text, inicio: el.selectionStart, fim: el.selectionEnd }, e.key === "ArrowUp" ? "cima" : "baixo");
+              if (r2) {
+                e.preventDefault();
+                posHist.current = r2.pos;
+                setText(r2.texto);
+                setDismissed(true); // um "/comando" antigo não abre o menu e prende as setas
+                setTimeout(() => { el.setSelectionRange(r2.texto.length, r2.texto.length); resize(); });
+                return;
+              }
+            }
             if (matches.length) {
               if (e.key === "ArrowDown") { e.preventDefault(); setHi((h) => (h + 1) % matches.length); return; }
               if (e.key === "ArrowUp") { e.preventDefault(); setHi((h) => (h - 1 + matches.length) % matches.length); return; }
