@@ -18,6 +18,7 @@ use uuid::Uuid;
 const PAGINA: &str = include_str!("pagina.html");
 const SCRIPT: &str = include_str!("pagina.js");
 const MARKDOWN: &str = include_str!("md.js");
+const LOGO: &str = include_str!("../../../public/koda.svg");
 const ESTILO: &str = include_str!("pagina.css");
 
 /// O código do QR vale 5 minutos e uma vez só (FR-004).
@@ -314,7 +315,7 @@ fn responder(req: Request, status: u16, tipo: &str, corpo: String, cookie: Optio
     for (k, v) in [
         ("Content-Type", tipo),
         ("Cache-Control", "no-store"),
-        ("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"),
+        ("Content-Security-Policy", "default-src 'none'; img-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"),
         ("X-Content-Type-Options", "nosniff"),
         ("Referrer-Policy", "no-referrer"),
     ] {
@@ -368,6 +369,7 @@ fn atender(n: &Nucleo, host: &str, mut req: Request) {
         (Method::Get, "/") => responder(req, 200, "text/html; charset=utf-8", PAGINA.into(), None),
         (Method::Get, "/pagina.js") => responder(req, 200, "text/javascript; charset=utf-8", SCRIPT.into(), None),
         (Method::Get, "/md.js") => responder(req, 200, "text/javascript; charset=utf-8", MARKDOWN.into(), None),
+        (Method::Get, "/koda.svg") => responder(req, 200, "image/svg+xml", LOGO.into(), None),
         (Method::Get, "/pagina.css") => responder(req, 200, "text/css; charset=utf-8", ESTILO.into(), None),
         (Method::Post, "/api/parear") => match n.parear(corpo["codigo"].as_str().unwrap_or(""), corpo["nome"].as_str().unwrap_or("")) {
             Ok((pedido, numero)) => ok(req, json!({ "pedido": pedido, "numero": numero }), None),

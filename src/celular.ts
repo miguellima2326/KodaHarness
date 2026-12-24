@@ -2,7 +2,9 @@
 import { useEffect, useRef, useSyncExternalStore } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import { conversaDoCelular, listaDoCelular, semTravas, validar, type Comando } from "./celular-logic";
+import { conversaDoCelular, linhaDoCelular, listaDoCelular, semTravas, validar, type Comando, type SessaoCel } from "./celular-logic";
+import { listarComparacoes } from "./comparar";
+import { getSettings } from "./settings";
 import { adapterOf, modelOptions, modeOptions } from "./engines";
 import { remoteDe } from "./remote";
 import type { Session } from "./types";
@@ -34,6 +36,21 @@ export const useCelular = () =>
 
 const pastaDe = (cwd: string) => { try { return remoteDe(cwd).path; } catch { return cwd; } };
 const bloqueada = (s: Session) => semTravas(s.permissionMode, modeOptions(s));
+const extras = { agente: (s: SessaoCel) => adapterOf((s as Session).engine).label, bloqueada: (s: SessaoCel) => bloqueada(s as Session) };
+
+/** O que a página mostra de uma sessão aberta. */
+function detalhe(s: Session) {
+  const modo = modeOptions(s).find((m) => m.id === s.permissionMode)?.label ?? s.permissionMode;
+  return { ...conversaDoCelular(s, pastaDe(s.cwd), modelOptions(s)), sessao: linhaDoCelular(s, extras), modo };
+}
+
+function lista(sessoes: Session[]) {
+  const sb = getSettings().sidebar ?? {};
+  const emComparacao = new Set(listarComparacoes().flatMap((c) => c.participantes.map((p) => p.cwd).filter(Boolean)));
+  return listaDoCelular(sessoes.filter((s) => !emComparacao.has(s.cwd)), {
+    agora: Date.now(), dias: sb.dias ?? 7, fixados: sb.fixados ?? [], escondidos: sb.escondidos ?? [], projetos: sb.projetos ?? [],
+  }, extras);
+}
 
 export function usePonteCelular(a: {
   /** Sessões como a barra lateral mostra (com nomes dados à mão). */
@@ -65,9 +82,9 @@ export function usePonteCelular(a: {
         const conversas: Record<string, unknown> = {};
         for (const id of e.olhando) {
           const s = ref.current.sessao(id);
-          if (s) conversas[id] = conversaDoCelular(s, pastaDe(s.cwd), modelOptions(s));
+          if (s) conversas[id] = detalhe(s);
         }
-        const dados = { lista: listaDoCelular(ref.current.sessoes, (s) => adapterOf((s as Session).engine).label, (s) => bloqueada(s as Session)), conversas };
+        const dados = { lista: lista(ref.current.sessoes), conversas };
         const t = JSON.stringify(dados);
         if (t !== publicado) { await invoke("celular_publicar", dados); publicado = t; }
       } catch { /* tenta de novo no próximo passo */ } finally { ocupado = false; }

@@ -2,24 +2,42 @@
 <html lang="pt-BR">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
   <meta name="theme-color" content="#17181C">
   <title>Koda</title>
+  <link rel="icon" href="/koda.svg">
   <link rel="stylesheet" href="/pagina.css">
 </head>
 <body>
   <header>
-    <button id="voltar" hidden>‹ Sessões</button>
-    <strong id="titulo">Koda</strong>
-    <button id="parar" hidden>Parar</button>
+    <button type="button" id="menu" class="icone" aria-label="Sessões">☰</button>
+    <div class="topo"><strong id="titulo">Koda</strong><small id="sub"></small></div>
   </header>
   <div id="aviso" hidden></div>
   <main id="tela"></main>
-  <div id="barra" hidden><div id="opcoes" hidden></div><button type="button" id="modelo"></button></div>
-  <form id="envio" hidden>
-    <textarea id="texto" rows="2" placeholder="Mensagem"></textarea>
-    <button type="submit">Enviar</button>
-  </form>
+  <div id="rodape" hidden>
+    <div id="caixa">
+      <div id="opcoes" hidden></div>
+      <button type="button" id="sugestao" hidden></button>
+      <textarea id="texto" rows="1" placeholder="Mensagem"></textarea>
+      <div class="barra">
+        <span id="motor" class="selo"></span>
+        <button type="button" id="modelo" class="chip"></button>
+        <span id="modo" class="modo"></span>
+        <button type="button" id="barra" class="icone" aria-label="Comandos">/</button>
+        <span class="folga"></span>
+        <button type="button" id="parar" class="redondo" aria-label="Parar">■</button>
+        <button type="button" id="enviar" class="redondo forte" aria-label="Enviar">↑</button>
+      </div>
+    </div>
+  </div>
+  <div id="fundo" hidden></div>
+  <aside id="gaveta">
+    <div class="marca"><img src="/koda.svg" width="22" height="22" alt=""> Koda</div>
+    <input id="busca" type="search" placeholder="Buscar sessões…">
+    <div id="filtros"></div>
+    <div id="lista"></div>
+  </aside>
   <script src="/md.js"></script>
   <script src="/pagina.js"></script>
 </body>
