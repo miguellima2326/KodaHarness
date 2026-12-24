@@ -37,6 +37,18 @@ test("responder: nunca 'sempre', nem duas vezes, nem o que não dá para ver", (
   assert.ok("ok" in r("3", "deny"));
 });
 
+test("modelo só da lista e com o agente parado; fila", () => {
+  const modelos = [{ id: "opus", label: "Opus" }];
+  const s = sessao({ fila: [{ id: "f", mostrado: "depois" }] });
+  assert.deepEqual(conversaDoCelular(s, "", modelos).fila, [{ id: "f", texto: "depois" }]);
+  assert.ok("ok" in validar({ tipo: "modelo", valor: "opus" }, s, false, "", modelos));
+  assert.ok("erro" in validar({ tipo: "modelo", valor: "outro" }, s, false, "", modelos));
+  assert.ok("erro" in validar({ tipo: "modelo", valor: "opus" }, sessao({ status: "running" }), false, "", modelos));
+  assert.ok("erro" in validar({ tipo: "modelo", valor: "opus" }, s, true, "", modelos));
+  assert.ok("ok" in validar({ tipo: "tirar_fila", msg: "f" }, s, false, ""));
+  assert.ok("erro" in validar({ tipo: "tirar_fila", msg: "x" }, s, false, ""));
+});
+
 test("perguntas: exige todas as respostas", () => {
   const s = sessao({ items: [perm("q", { questions: [{ question: "Qual?", options: [{ label: "A" }] }] }, "AskUserQuestion")] });
   const c = { tipo: "responder", pedido: "q", escolha: "allow" };

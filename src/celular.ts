@@ -3,7 +3,7 @@ import { useEffect, useRef, useSyncExternalStore } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { conversaDoCelular, listaDoCelular, semTravas, validar, type Comando } from "./celular-logic";
-import { adapterOf, modeOptions } from "./engines";
+import { adapterOf, modelOptions, modeOptions } from "./engines";
 import { remoteDe } from "./remote";
 import type { Session } from "./types";
 
@@ -43,6 +43,8 @@ export function usePonteCelular(a: {
   enviar: (id: string, texto: string) => void;
   responder: (id: string, pedido: string, escolha: "allow" | "deny", respostas?: Record<string, string>) => void;
   interromper: (id: string) => void;
+  modelo: (id: string, valor: string) => void;
+  tirarDaFila: (id: string, msg: string) => void;
 }) {
   const ref = useRef(a);
   ref.current = a;
@@ -63,7 +65,7 @@ export function usePonteCelular(a: {
         const conversas: Record<string, unknown> = {};
         for (const id of e.olhando) {
           const s = ref.current.sessao(id);
-          if (s) conversas[id] = conversaDoCelular(s, pastaDe(s.cwd));
+          if (s) conversas[id] = conversaDoCelular(s, pastaDe(s.cwd), modelOptions(s));
         }
         const dados = { lista: listaDoCelular(ref.current.sessoes, (s) => adapterOf((s as Session).engine).label, (s) => bloqueada(s as Session)), conversas };
         const t = JSON.stringify(dados);
@@ -76,11 +78,13 @@ export function usePonteCelular(a: {
     const executar = async (sessao: string, comando: unknown): Promise<string | null> => {
       await ref.current.carregar(sessao);
       const s = ref.current.sessao(sessao);
-      const v = validar(comando, s, !!s && bloqueada(s), s ? pastaDe(s.cwd) : "");
+      const v = validar(comando, s, !!s && bloqueada(s), s ? pastaDe(s.cwd) : "", s ? modelOptions(s) : []);
       if ("erro" in v) return v.erro;
       const c: Comando = v.ok;
       if (c.tipo === "enviar") ref.current.enviar(sessao, c.texto);
       else if (c.tipo === "responder") ref.current.responder(sessao, c.pedido, c.escolha, c.respostas);
+      else if (c.tipo === "modelo") ref.current.modelo(sessao, c.valor);
+      else if (c.tipo === "tirar_fila") ref.current.tirarDaFila(sessao, c.msg);
       else ref.current.interromper(sessao);
       return null;
     };

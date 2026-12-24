@@ -17,6 +17,7 @@ use uuid::Uuid;
 
 const PAGINA: &str = include_str!("pagina.html");
 const SCRIPT: &str = include_str!("pagina.js");
+const MARKDOWN: &str = include_str!("md.js");
 const ESTILO: &str = include_str!("pagina.css");
 
 /// O código do QR vale 5 minutos e uma vez só (FR-004).
@@ -277,7 +278,7 @@ impl Nucleo {
     fn comando(&self, aparelho: &str, comando: Value) -> Result<(), (u16, String)> {
         // Só o que a primeira versão permite; a interface confere de novo.
         let tipo = comando["tipo"].as_str().unwrap_or("");
-        if !["enviar", "responder", "interromper"].contains(&tipo) || !comando["sessao"].is_string() {
+        if !["enviar", "responder", "interromper", "modelo", "tirar_fila"].contains(&tipo) || !comando["sessao"].is_string() {
             return Err((400, "Comando não permitido.".into()));
         }
         let id = segredo();
@@ -286,6 +287,8 @@ impl Nucleo {
         let detalhe = match tipo {
             "enviar" => format!("enviou: {}", comando["texto"].as_str().unwrap_or("").chars().take(120).collect::<String>()),
             "responder" => if comando["escolha"] == "deny" { "negou um pedido".into() } else { "aprovou ou respondeu um pedido".into() },
+            "modelo" => format!("trocou o modelo para {}", comando["valor"].as_str().unwrap_or("").chars().take(60).collect::<String>()),
+            "tirar_fila" => "tirou uma mensagem da fila".into(),
             _ => "interrompeu".into(),
         };
         (self.avisar)(Aviso::Comando { id: id.clone(), aparelho: aparelho.into(), comando });
@@ -364,6 +367,7 @@ fn atender(n: &Nucleo, host: &str, mut req: Request) {
     match (req.method().clone(), rota) {
         (Method::Get, "/") => responder(req, 200, "text/html; charset=utf-8", PAGINA.into(), None),
         (Method::Get, "/pagina.js") => responder(req, 200, "text/javascript; charset=utf-8", SCRIPT.into(), None),
+        (Method::Get, "/md.js") => responder(req, 200, "text/javascript; charset=utf-8", MARKDOWN.into(), None),
         (Method::Get, "/pagina.css") => responder(req, 200, "text/css; charset=utf-8", ESTILO.into(), None),
         (Method::Post, "/api/parear") => match n.parear(corpo["codigo"].as_str().unwrap_or(""), corpo["nome"].as_str().unwrap_or("")) {
             Ok((pedido, numero)) => ok(req, json!({ "pedido": pedido, "numero": numero }), None),

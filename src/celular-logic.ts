@@ -13,6 +13,7 @@ export const MAX_MENSAGEM = 20000;
 export type SessaoCel = {
   localId: string; title: string; engine: string; cwd: string; status: string; live: boolean; updatedMs: number;
   items: Item[]; streaming: string;
+  model?: string; fila?: { id: string; mostrado: string }[];
 };
 
 /** Modo que aprova tudo sozinho: no celular a sessão fica só para ler e interromper. */
@@ -43,7 +44,9 @@ function pedido(i: Extract<Item, { kind: "permission" }>, pasta: string) {
   };
 }
 
-export function conversaDoCelular(s: SessaoCel, pasta: string) {
+export type ModeloCel = { id: string; label: string };
+
+export function conversaDoCelular(s: SessaoCel, pasta: string, modelos: ModeloCel[] = []) {
   const inicio = Math.max(0, s.items.length - MAX_ITENS);
   const itens = s.items.flatMap((i, n): ({ tipo: "pedido" } & ReturnType<typeof pedido> | { tipo: Exclude<Item["kind"], "permission">; texto: string })[] => {
     // Pedido em aberto aparece mesmo que seja antigo.
@@ -56,19 +59,32 @@ export function conversaDoCelular(s: SessaoCel, pasta: string) {
     return [{ tipo: i.kind, texto: cortar(i.text) }];
   });
   if (s.streaming) itens.push({ tipo: "text", texto: cortar(s.streaming) });
-  return { itens };
+  return {
+    itens,
+    fila: (s.fila ?? []).map((m) => ({ id: m.id, texto: cortar(m.mostrado, 300) })),
+    modelo: s.model, modelos: modelos.map((m) => ({ id: m.id, label: m.label })),
+  };
 }
 
 export type Comando =
   | { tipo: "enviar"; texto: string }
   | { tipo: "responder"; pedido: string; escolha: "allow" | "deny"; respostas?: Record<string, string> }
-  | { tipo: "interromper" };
+  | { tipo: "interromper" }
+  | { tipo: "modelo"; valor: string }
+  | { tipo: "tirar_fila"; msg: string };
 
 /** Confere o que o celular pediu contra o estado de agora. Devolve o comando limpo ou o motivo. */
-export function validar(c: any, s: SessaoCel | undefined, bloqueada: boolean, pasta: string): { erro: string } | { ok: Comando } {
+export function validar(c: any, s: SessaoCel | undefined, bloqueada: boolean, pasta: string, modelos: ModeloCel[] = []): { erro: string } | { ok: Comando } {
   if (!s) return { erro: "Essa sessão não existe mais." };
   if (c?.tipo === "interromper") return { ok: { tipo: "interromper" } };
   if (bloqueada) return { erro: "Sessão em modo Sem travas: faça isso no PC." };
+  if (c?.tipo === "tirar_fila") {
+    return s.fila?.some((m) => m.id === c.msg) ? { ok: { tipo: "tirar_fila", msg: c.msg } } : { erro: "Essa mensagem já saiu da fila." };
+  }
+  if (c?.tipo === "modelo") {
+    if (s.status !== "idle") return { erro: "Espere o agente terminar para trocar o modelo." };
+    return modelos.some((m) => m.id === c.valor) ? { ok: { tipo: "modelo", valor: c.valor } } : { erro: "Modelo indisponível." };
+  }
   if (c?.tipo === "enviar") {
     const texto = typeof c.texto === "string" ? c.texto.trim() : "";
     if (!texto) return { erro: "Mensagem vazia." };
