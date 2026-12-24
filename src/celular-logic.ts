@@ -1,6 +1,8 @@
 // Koda no celular (specs/017): o que vai para a página e o que ela pode pedir. Puro e testado.
 import { comandoDe, riscoDoPedido } from "./aprovar-logic.ts";
 import { ehPerguntaComOpcoes, lerPerguntas } from "./pergunta-logic.ts";
+import { raizDoProjeto } from "./projeto-logic.ts";
+import { organizar, type OpcoesLista } from "./sidebar-logic.ts";
 import type { Item } from "./types.ts";
 
 export const MAX_SESSOES = 40;
@@ -14,6 +16,7 @@ export type SessaoCel = {
   localId: string; title: string; engine: string; cwd: string; status: string; live: boolean; updatedMs: number;
   items: Item[]; streaming: string;
   model?: string; fila?: { id: string; mostrado: string }[];
+  cor?: string; nova?: boolean; sugestao?: string; commands?: { name: string; description?: string }[];
 };
 
 /** Modo que aprova tudo sozinho: no celular a sessão fica só para ler e interromper. */
@@ -22,15 +25,32 @@ export const semTravas = (modo: string, opcoes: { id: string; tone?: string }[])
 
 const cortar = (t: string, n = MAX_TEXTO) => (t.length > n ? `${t.slice(0, n)}…` : t);
 
-export function listaDoCelular(sessoes: SessaoCel[], agente: (s: SessaoCel) => string, bloqueada: (s: SessaoCel) => boolean) {
-  const viva = (s: SessaoCel) => Number(s.live || s.status !== "idle");
-  return [...sessoes]
-    .sort((a, b) => viva(b) - viva(a) || b.updatedMs - a.updatedMs)
-    .slice(0, MAX_SESSOES)
-    .map((s) => ({
-      id: s.localId, titulo: s.title, agente: agente(s), status: s.status, bloqueada: bloqueada(s),
-      pasta: s.cwd.split(/[\\/]/).filter(Boolean).pop() ?? s.cwd,
-    }));
+const MAX_PROJETOS = 30;
+const MAX_POR_PROJETO = 15;
+
+export type Extras = { agente: (s: SessaoCel) => string; bloqueada: (s: SessaoCel) => boolean };
+
+export function linhaDoCelular(s: SessaoCel, x: Extras) {
+  return {
+    id: s.localId, titulo: s.title, motor: s.engine, agente: x.agente(s), status: s.status, bloqueada: x.bloqueada(s),
+    quando: s.updatedMs, cor: s.cor, worktree: raizDoProjeto(s.cwd) !== s.cwd,
+    pasta: nomeDaPasta(s.cwd),
+  };
+}
+
+const nomeDaPasta = (cwd: string) => cwd.split(/[\\/]/).filter(Boolean).pop() ?? cwd;
+
+/** A mesma organização da barra lateral do PC: ativas, e projetos com as sessões recentes. */
+export function listaDoCelular(sessoes: SessaoCel[], o: Omit<OpcoesLista, "busca" | "agente" | "mostrarAntigas">, x: Extras) {
+  const l = organizar(sessoes, { ...o, busca: "", agente: "all", mostrarAntigas: false });
+  return {
+    ativas: l.ativas.slice(0, MAX_SESSOES).map((s) => linhaDoCelular(s, x)),
+    projetos: l.grupos.slice(0, MAX_PROJETOS).map((g) => ({
+      chave: g.cwd, nome: nomeDaPasta(g.cwd), fixado: g.fixado,
+      sessoes: g.sessoes.slice(0, MAX_POR_PROJETO).map((s) => linhaDoCelular(s, x)),
+    })),
+    antigas: l.antigas,
+  };
 }
 
 function pedido(i: Extract<Item, { kind: "permission" }>, pasta: string) {
@@ -63,6 +83,8 @@ export function conversaDoCelular(s: SessaoCel, pasta: string, modelos: ModeloCe
     itens,
     fila: (s.fila ?? []).map((m) => ({ id: m.id, texto: cortar(m.mostrado, 300) })),
     modelo: s.model, modelos: modelos.map((m) => ({ id: m.id, label: m.label })),
+    sugestao: s.status === "idle" && s.sugestao ? cortar(s.sugestao, 300) : undefined,
+    comandos: (s.commands ?? []).slice(0, 200).map((c) => ({ nome: c.name, descricao: cortar(c.description ?? "", 90) })),
   };
 }
 

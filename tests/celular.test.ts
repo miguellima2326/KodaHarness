@@ -7,9 +7,16 @@ const sessao = (extra: Partial<SessaoCel> = {}): SessaoCel => ({
 });
 const perm = (id: string, input: any, toolName = "Bash") => ({ kind: "permission" as const, requestId: id, toolName, input, canAlways: true });
 
-test("lista: ativas primeiro, só o nome da pasta", () => {
-  const l = listaDoCelular([sessao({ updatedMs: 9 }), sessao({ localId: "b", status: "running" })], () => "Claude", () => false);
-  assert.deepEqual(l.map((x) => [x.id, x.pasta]), [["b", "app"], ["a", "app"]]);
+test("lista como no PC: ativas à parte, projetos com worktrees juntos, antigas de fora", () => {
+  const dia = 86_400_000;
+  const l = listaDoCelular(
+    [sessao({ updatedMs: 9 * dia }), sessao({ localId: "w", cwd: "/p/app.worktrees/x", updatedMs: 8 * dia }), sessao({ localId: "b", status: "running" }), sessao({ localId: "v", cwd: "/p/velho", updatedMs: 1 })],
+    { agora: 10 * dia, dias: 7, fixados: [], escondidos: [] },
+    { agente: () => "Claude", bloqueada: () => false },
+  );
+  assert.deepEqual(l.ativas.map((x) => x.id), ["b"]);
+  assert.deepEqual(l.projetos.map((p) => [p.nome, p.sessoes.map((s) => [s.id, s.worktree])]), [["app", [["a", false], ["w", true]]]]);
+  assert.equal(l.antigas, 1);
 });
 
 test("conversa: sem raciocínio; pedido com o comando inteiro", () => {
