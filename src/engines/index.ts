@@ -16,7 +16,7 @@ export const codex = makeAcp({
   id: "codex", label: "Codex", badge: "X", color: "#34d399",
   blurb: "Codex da OpenAI (login com conta ChatGPT), via adaptador ACP.",
   program: "codex-acp", args: [],
-  installHint: "npm i -g @openai/codex @zed-industries/codex-acp && codex login",
+  installHint: "npm i -g @openai/codex @agentclientprotocol/codex-acp && codex login",
 });
 
 export const ENGINES: Record<EngineId, Adapter> = { claude, codex, agy, opencode };

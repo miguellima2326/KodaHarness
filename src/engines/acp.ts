@@ -4,6 +4,7 @@ import type { EngineId, Option, Session } from "../types";
 import { cacheCommands, cacheModels, cachedModels } from "../settings";
 import { separar } from "../remote-logic";
 import { endTurn, flush, makePatch, textOf, type Adapter, type Ctx, type Effects } from "./base";
+import { motivoDoErro } from "../erro-acp-logic";
 
 /**
  * Agent Client Protocol (JSON-RPC 2.0 por stdio). Serve para qualquer agente
@@ -155,7 +156,7 @@ export function makeAcp(o: {
         const kind = r.pending.get(msg.id);
         r.pending.delete(msg.id);
         if (msg.error) {
-          const err = msg.error.message ?? JSON.stringify(msg.error);
+          const err = motivoDoErro(msg.error);
           if (kind === "load") { call(s, ctx, "session/new", { cwd: separar(s.cwd).path, mcpServers: [] }, "new"); return s; }
           if (kind === "config") return s;
           return endTurn(s, fx, `${o.label}: ${err}`);
