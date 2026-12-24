@@ -1,7 +1,8 @@
+import { CelularSettings } from "./Celular";
 import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { open } from "@tauri-apps/plugin-dialog";
-import { X, SlidersHorizontal, Bot, Palette, CheckCircle2, XCircle, RefreshCw, FolderOpen, Server } from "lucide-react";
+import { X, SlidersHorizontal, Bot, Palette, CheckCircle2, XCircle, RefreshCw, FolderOpen, Server, Smartphone } from "lucide-react";
 import type { EngineId } from "../types";
 import { adapterOf, ENGINE_ORDER, modelOptions, modeOptions } from "../engines";
 import { ACCENTS, cacheModels, updateEngine, updateSettings, useSettings, type Accent } from "../settings";
@@ -11,7 +12,7 @@ import { Select } from "./Select";
 import { PREFS_PADRAO, type PrefsAviso } from "../notify-logic";
 import { testarAviso } from "../notify";
 
-type Tab = "geral" | "agentes" | "maquinas" | "aparencia";
+type Tab = "geral" | "agentes" | "maquinas" | "aparencia" | "celular";
 
 function Toggle({ on, onChange }: { on: boolean; onChange: (v: boolean) => void }) {
   return <button className={`toggle ${on ? "on" : ""}`} onClick={() => onChange(!on)} role="switch" aria-checked={on}><span /></button>;
@@ -193,6 +194,7 @@ export function SettingsView({ home, onClose, onAgents }: { home: string; onClos
     { id: "geral", label: "Geral", icon: SlidersHorizontal },
     { id: "agentes", label: "Agentes", icon: Bot },
     { id: "maquinas", label: "Máquinas", icon: Server },
+    { id: "celular", label: "Celular", icon: Smartphone },
     { id: "aparencia", label: "Aparência", icon: Palette },
   ];
 
@@ -247,6 +249,7 @@ export function SettingsView({ home, onClose, onAgents }: { home: string; onClos
             </>
           )}
           {tab === "maquinas" && <MachinesSection />}
+          {tab === "celular" && <CelularSettings />}
           {tab === "aparencia" && (
             <>
               <h2>Aparência</h2>

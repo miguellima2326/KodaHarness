@@ -27,6 +27,8 @@ import { MessageItem, Markdown, GrupoDeAcoes } from "./components/Message";
 import { agrupar } from "./acoes-logic";
 import { NewProject } from "./components/NewProject";
 import { Composer } from "./components/Composer";
+import { CelularAvisos } from "./components/Celular";
+import { usePonteCelular } from "./celular";
 import { NewSession, type NewSessionOpts } from "./components/NewSession";
 import { SettingsView } from "./components/Settings";
 import { ExtensionsView } from "./components/Extensions";
@@ -348,21 +350,26 @@ export default function App() {
     return () => window.removeEventListener("keydown", k);
   }, []);
 
+  /** Lê o histórico da sessão, se ainda não foi lido. */
+  const carregar = useCallback(async (id: string) => {
+    const s = store.current.get(id);
+    if (!s || s.loaded || !s.path) return;
+    try {
+      const rows = await invoke<any[]>("load_session", { path: s.path });
+      patch(id, (x) => (x.loaded ? x : { ...x, loaded: true, items: claudeHistoryToItems(rows) }));
+    } catch (e) {
+      patch(id, (x) => ({ ...x, loaded: true, items: [{ kind: "notice", tone: "error", text: String(e) }] }));
+    }
+  }, [patch]);
+
   const select = useCallback(async (id: string) => {
     setSelected(id);
     setView("chat");
     const s = store.current.get(id);
     if (!s) return;
     if (s.unread) patch(id, (x) => ({ ...x, unread: false }));
-    if (!s.loaded && s.path) {
-      try {
-        const rows = await invoke<any[]>("load_session", { path: s.path });
-        patch(id, (x) => ({ ...x, loaded: true, items: claudeHistoryToItems(rows) }));
-      } catch (e) {
-        patch(id, (x) => ({ ...x, loaded: true, items: [{ kind: "notice", tone: "error", text: String(e) }] }));
-      }
-    }
-  }, [patch]);
+    await carregar(id);
+  }, [patch, carregar]);
 
 
   const start = useCallback(async (id: string) => {
@@ -679,6 +686,12 @@ export default function App() {
     });
     return () => { a.then((f) => f()); b.then((f) => f()); c.then((f) => f()); };
   }, [select, answer]);
+  // Página do celular (specs/017): mesmas funções que o app usa.
+  usePonteCelular({
+    sessoes: sessions, sessao: (id) => store.current.get(id), carregar,
+    enviar: (id, t) => send(id, t), interromper: interrupt,
+    responder: (id, pedido, escolha, respostas) => answer(id, pedido, escolha, undefined, respostas),
+  });
   useEffect(() => {
     const k = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === "o") { e.preventDefault(); alternarBolha(); }
@@ -691,6 +704,7 @@ export default function App() {
 
   return (
     <div className="app">
+      <CelularAvisos onAbrir={() => setView("settings")} />
       <Sidebar
         sessions={sessions} selected={selected} home={home} usos={usos} view={view}
         onSelect={select} onNew={novaSessao} onNovoProjeto={() => setShowProjeto(true)} onRefresh={() => { refresh(); loadStored(); }}

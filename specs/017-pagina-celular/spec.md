@@ -1,6 +1,6 @@
 # 017 · Koda no celular
 
-**Branch**: `017-pagina-celular` · **Status**: rascunho para aprovação do dono
+**Branch**: `017-pagina-celular` · **Status**: aprovada pelo dono (PR #57); sessões em Sem travas só para ler e interromper
 
 Pedido: acessar o Koda pelo celular, com todos os agentes, "com atenção e pensando bem".
 Decidido com o dono: VPN que não seja o Tailscale; ver, responder e aprovar; entrada por QR code
