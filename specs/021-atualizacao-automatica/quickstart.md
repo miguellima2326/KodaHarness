@@ -12,6 +12,10 @@
 5. Passar só o conteúdo de `koda.key.pub`, que vai para o `tauri.conf.json`. A chave privada nunca vai para a
    conversa com um agente.
 
+6. Com o PR 1 na `devel` e os segredos criados: em Settings → Secrets and variables → Actions → *Variables*, criar
+   `PUBLICAR` com o valor `sim`. Sem ela, a esteira de publicação não roda. Para a primeira versão sair sem novo
+   merge: Actions → Publicar → *Run workflow*, na `devel`.
+
 ## Testes automáticos
 
 ```bash
