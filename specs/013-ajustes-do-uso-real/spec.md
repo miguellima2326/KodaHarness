@@ -102,6 +102,7 @@ O Koda precisa estar aberto (pode estar minimizado). No Linux com Wayland o sist
 - **FR-007**: Copiar ao selecionar, configurável.
 - **FR-008**: Janelas Tauri secundárias (ícone e telinha), sempre por cima, que recebem o estado por eventos do app principal.
 - **FR-009**: Funciona em Linux e Windows; testes puros para as regras (fila, colar, nomes, estado do painel).
+- **FR-010**: Com a conversa na tela, digitar ou colar vai para a caixa de mensagem sem clicar nela, inclusive ao voltar para a janela. Campos, terminal, janelas abertas, texto selecionado e os números dos pedidos (019) ficam como estão.
 
 ## Critérios de sucesso
 

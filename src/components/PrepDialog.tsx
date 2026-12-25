@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Loader2, Wrench, X, AlertCircle } from "lucide-react";
 import { carregarPreparacao, salvarPreparacao, type PrepCarregada } from "../worktree";
 import { caminhoValido, ARQUIVO_REPO, type Preparacao } from "../worktree-logic";
+import { focoNaJanela } from "../foco";
 
 const ORIGEM = {
   repositorio: `Vem do arquivo ${ARQUIVO_REPO} do repositório (vale para todo o time).`,
@@ -51,7 +52,7 @@ export function PrepDialog({ raiz, nome, onClose, onSalvo }: { raiz: string; nom
 
   return (
     <div className="overlay" onMouseDown={(e) => e.target === e.currentTarget && !salvando && onClose()}>
-      <div className="modal prep-modal">
+      <div className="modal prep-modal" tabIndex={-1} ref={focoNaJanela}>
         <div className="modal-head">
           <h2><Wrench size={16} /> Preparação do projeto · {nome}</h2>
           <button className="icon-btn" onClick={onClose} disabled={salvando}><X size={16} /></button>

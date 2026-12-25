@@ -12,6 +12,7 @@ import { ehColagemGrande, marcadorDe, vazio, type Anexo, type Rascunho } from ".
 import { guardarRascunho, lerRascunho, temRascunho } from "../rascunhos";
 import { anexoColado, anexoDoCaminho } from "../anexar";
 import { sugestaoVisivel } from "../sugestao-logic";
+import { useFocoNaCaixa } from "../foco";
 
 export function Composer({
   s, onSend, onInterrupt, onOption,
@@ -42,10 +43,17 @@ export function Composer({
   const posHist = useRef<Posicao | null>(null);
   const [dismissed, setDismissed] = useState(false);
   const ta = useRef<HTMLTextAreaElement>(null);
+  useFocoNaCaixa(ta);
   const busy = s.status !== "idle";
   const adapter = adapterOf(s.engine);
 
-  useEffect(() => { posHist.current = null; ta.current?.focus(); setTimeout(() => resize()); }, [s.localId]);
+  useEffect(() => {
+    posHist.current = null;
+    const el = ta.current;
+    el?.focus();
+    el?.setSelectionRange(el.value.length, el.value.length); // rascunho guardado: continua do fim
+    setTimeout(() => resize());
+  }, [s.localId]);
 
   const juntar = (novos: Anexo[]) => mudar((x) => ({ ...x, anexos: [...x.anexos, ...novos.filter((n) => !x.anexos.some((a) => a.caminho && a.caminho === n.caminho))] }));
   const anexarCaminhos = async (caminhos: string[]) => {
