@@ -1,6 +1,6 @@
 # 022 · Koda em janela pequena
 
-**Branch**: `022-janela-pequena` · **Status**: rascunho, aguardando o dono · **Versão**: 0.4.0
+**Branch**: `022-janela-pequena` · **Status**: aprovada pelo dono em 2026-12-25 · **Versão**: 0.4.0
 
 Pedido do dono: o Koda nem sempre é usado em tela cheia; arrumar o comportamento em janela menor.
 
@@ -102,8 +102,7 @@ O tamanho mínimo passa de 860 × 520 para **480 × 480**.
 - Mudanças na página do celular e nas janelas flutuantes.
 - Escolher tamanho de letra ou modo compacto.
 
-## A confirmar com o dono
-1. **Tamanho mínimo**: 480 × 480 (proposto). Menor que isso exigiria um layout de celular dentro do app.
-2. **Alterações em janela estreita**: por cima da conversa inteira (proposto), ou só parte dela, deixando uma
-   faixa visível.
-3. **Atalho da barra lateral**: Ctrl+B (proposto), o mesmo do VS Code.
+## Decidido com o dono (2026-12-25)
+1. **Tamanho mínimo**: 480 × 480. Menor que isso exigiria um layout de celular dentro do app.
+2. **Alterações em janela estreita**: por cima da conversa inteira.
+3. **Atalho da barra lateral**: Ctrl+B, o mesmo do VS Code.
