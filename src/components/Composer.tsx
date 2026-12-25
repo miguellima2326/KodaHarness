@@ -137,7 +137,8 @@ export function Composer({
     setTimeout(() => { ta.current?.focus(); resize(); });
   };
 
-  const submit = (x: Rascunho = atual.current) => {
+  const submit = () => {
+    const x = atual.current;
     if (vazio(x)) return;
     posHist.current = null;
     const falha = onSend(x);
@@ -190,7 +191,7 @@ export function Composer({
         {erro && <div className="composer-erro">{erro}</div>}
         <textarea
           ref={ta} rows={1} value={text}
-          placeholder={sugestao ? `${sugestao}   ⇥ Tab envia` : busy ? `${adapter.label} está trabalhando… Enter põe na fila` : `Mensagem para ${adapter.label} — digite / para comandos`}
+          placeholder={sugestao ? `${sugestao}   ⇥ Tab preenche` : busy ? `${adapter.label} está trabalhando… Enter põe na fila` : `Mensagem para ${adapter.label} — digite / para comandos`}
           onPaste={colar}
           onChange={(e) => { setText(e.target.value); setDismissed(false); resize(); }}
           onKeyDown={(e) => {
@@ -214,7 +215,16 @@ export function Composer({
               }
               if (e.key === "Escape") { e.preventDefault(); setDismissed(true); return; }
             }
-            if (e.key === "Tab" && !e.shiftKey && sugestao) { e.preventDefault(); submit({ texto: sugestao, colados: [], anexos: [] }); return; }
+            // Tab só preenche a caixa: a pessoa ajusta se quiser e envia com Enter (specs/015).
+            if (e.key === "Tab" && !e.shiftKey && sugestao) {
+              e.preventDefault();
+              const el = e.currentTarget;
+              posHist.current = null;
+              setText(sugestao);
+              setDismissed(true); // sugestão "/comando" não abre o menu
+              setTimeout(() => { el.setSelectionRange(sugestao.length, sugestao.length); resize(); });
+              return;
+            }
             if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); submit(); }
             if (e.key === "Escape" && busy) onInterrupt();
           }}
