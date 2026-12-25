@@ -167,7 +167,7 @@ O atalho `koda.desktop` é o que faz o KDE e o GNOME mostrarem o ícone do Koda 
 | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>G</kbd> | Painel de alterações |
 | <kbd>Ctrl</kbd>+<kbd>Enter</kbd> | Salvar comentário no diff ou fazer o commit |
 | <kbd>1</kbd> a <kbd>9</kbd> | Responder ao pedido ou à pergunta do agente (caixa de mensagem vazia) |
-| <kbd>Tab</kbd> | Enviar a sugestão de resposta do Claude |
+| <kbd>Tab</kbd> | Preencher a caixa com a sugestão de resposta do Claude |
 | <kbd>↑</kbd> <kbd>↓</kbd> | Mensagens anteriores da sessão |
 
 No macOS, use <kbd>Cmd</kbd> no lugar de <kbd>Ctrl</kbd> para Nova sessão e Configurações.
