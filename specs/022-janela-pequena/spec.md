@@ -1,6 +1,6 @@
 # 022 · Koda em janela pequena
 
-**Branch**: `022-janela-pequena` · **Status**: aprovada pelo dono em 2026-12-25 · **Versão**: 0.4.0
+**Branch**: `022-janela-pequena` · **Status**: aprovada pelo dono em 2026-12-25, implementada · **Versão**: 0.4.0
 
 Pedido do dono: o Koda nem sempre é usado em tela cheia; arrumar o comportamento em janela menor.
 

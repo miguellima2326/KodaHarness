@@ -49,6 +49,7 @@ O **Koda** é um app desktop feito em [Tauri 2](https://tauri.app) (Rust + React
 | **Fila e rascunho** | Com o agente ocupado, Enter põe a mensagem na fila. O que você digitou fica guardado por sessão. Texto colado grande vira "[Texto colado · N linhas]". |
 | **Organizar sessões** | Duplo clique renomeia e escolhe uma cor. Selecionar texto da conversa já copia (dá para desligar). |
 | **Ícone flutuante** | Um ícone do Koda que você arrasta pela tela (Ctrl+Shift+O). Um clique mostra o que precisa de aprovação ou resposta, o que está trabalhando e o que terminou. No Linux com Wayland o sistema não deixa o ícone ficar por cima sozinho. |
+| **Janela pequena** | O Koda cabe em qualquer canto da tela, a partir de 480 × 480. Ctrl+B (Cmd+B no macOS) recolhe e mostra a barra lateral; sem espaço ao lado, as alterações abrem por cima da conversa. |
 
 ## Instalação
 

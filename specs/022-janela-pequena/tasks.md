@@ -56,16 +56,16 @@ Formato: `- [ ] T### [P?] [História?] descrição com caminho`. **(dono)** marc
 
 **Meta**: cada tela em 480 px sem texto cortado nem rolagem para os lados.
 
-- [ ] T018 [H5] `src/components/Settings.tsx`, `src/components/Extensions.tsx` e `src/App.css`: menu em fileira no topo; texto acima do controle
-- [ ] T019 [P] [H5] `src/components/SpecsView.tsx`: lista ou documento, com **Voltar**; manter a posição da lista
-- [ ] T020 [P] [H5] `src/components/CompareView.tsx`: abas com o estado de cada agente em área estreita, colunas montadas
-- [ ] T021 [H5] `src/App.css`: Uso, Agentes e todas as janelas de diálogo cabem em 480 × 480, com os botões finais alcançáveis
+- [x] T018 [H5] `src/components/Settings.tsx`, `src/components/Extensions.tsx` e `src/App.css`: menu em fileira no topo; texto acima do controle
+- [x] T019 [P] [H5] `src/components/SpecsView.tsx`: lista ou documento, com **Voltar**; manter a posição da lista
+- [x] T020 [P] [H5] `src/components/CompareView.tsx`: abas com o estado de cada agente em área estreita, colunas montadas
+- [x] T021 [H5] `src/App.css`: Uso, Agentes e todas as janelas de diálogo cabem em 480 × 480, com os botões finais alcançáveis
 
 ## Fase 8: História 6, janela menor (P2) · PR 2
 
-- [ ] T022 [H6] `src-tauri/tauri.conf.json`: mínimo de 480 × 480, só depois de T018 a T021
-- [ ] T023 Capturas de todas as telas em 480 × 480, 640 e 1280 px; conferir FR-004 e FR-008 em cada uma
-- [ ] T024 `README.md` (Ctrl+B) e status da spec; `pnpm exec tsc --noEmit`, `pnpm test`, `cargo check`; PR 2 para a `devel`
+- [x] T022 [H6] `src-tauri/tauri.conf.json`: mínimo de 480 × 480, só depois de T018 a T021
+- [x] T023 Capturas de todas as telas em 480 × 480, 640 e 1280 px; conferir FR-004 e FR-008 em cada uma
+- [x] T024 `README.md` (Ctrl+B) e status da spec; `pnpm exec tsc --noEmit`, `pnpm test`, `cargo check`; PR 2 para a `devel`
 - [ ] T025 **(dono)** Conferir no Windows, junto com o teste do atualizador
 
 ## Dependências

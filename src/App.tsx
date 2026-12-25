@@ -58,7 +58,7 @@ import { alternarBolha } from "./rodando";
 import { abrirFora } from "./abrir";
 import { BotaoBarra } from "./components/BotaoBarra";
 import { MenuMais, type Acao } from "./components/MenuMais";
-import { fecharGaveta, useArranjo, useEscNasAlteracoes, useFocoDaGaveta, useTeclasDaBarra } from "./layout";
+import { fecharGaveta, useArranjo, useEscPorCima, useFocoDaGaveta, useTeclasDaBarra } from "./layout";
 import { painelAoMudar } from "./layout-logic";
 import { focarCaixa } from "./foco";
 import { ancorar, manterRolagem, medida, type Ancora } from "./rolagem";
@@ -953,7 +953,7 @@ function Chat({
     else if (cima) esconderCima();
     else { setPorCima(true); setJaPorCima(true); }
   };
-  useEscNasAlteracoes(cima, esconderCima);
+  useEscPorCima(cima, esconderCima);
   const [, bump] = useState(0);
   const tabs = termTabs.get(s.localId) ?? (() => { const t = [`${s.localId}-1`]; termTabs.set(s.localId, t); return t; })();
   const [tabSel, setTabSel] = useState<Record<string, string>>({});

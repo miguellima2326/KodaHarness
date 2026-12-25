@@ -65,8 +65,8 @@ export function useFocoDaGaveta(aberta: boolean) {
   }, [aberta]);
 }
 
-/** Esc nas alterações por cima da conversa: sai do campo; sem campo, fecha. */
-export function useEscNasAlteracoes(cima: boolean, fechar: () => void) {
+/** Esc no que cobre a conversa (alterações, Configurações, Extensões): sai do campo; sem campo, fecha. Um diálogo aberto por cima fecha antes. */
+export function useEscPorCima(cima: boolean, fechar: () => void) {
   // No WebKitGTK, cobrir a conversa não tira o foco dela: a pessoa escreveria sem ver.
   useEffect(() => {
     const el = document.activeElement as HTMLElement | null;

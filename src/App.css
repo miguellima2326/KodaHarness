@@ -1276,7 +1276,7 @@ button.link { color: var(--accent); text-decoration: underline; padding: 0; font
 .term-dock { max-height: 50%; }
 
 /* Cabeçalho da conversa em área estreita. */
-.compacto .chat-head { gap: 8px; padding-right: 14px; }
+.compacto .chat-head { gap: 8px; min-height: 64px; box-sizing: border-box; padding-right: 14px; }
 .compacto .live-pill { width: 8px; height: 8px; padding: 0; background: var(--green); }
 .compacto .messages-inner { padding: 18px 16px 28px; }
 .compacto .composer-wrap { padding: 0 14px 14px; }
@@ -1300,3 +1300,63 @@ button.link { color: var(--accent); text-decoration: underline; padding: 0; font
 }
 
 @media (prefers-reduced-motion: reduce) { .sidebar.gaveta, .fundo-gaveta { animation: none; } }
+
+/* As outras telas em área estreita (specs/022, história 5). */
+.compacto .page { flex-direction: column; position: relative; }
+.compacto .page-nav { flex-flow: row wrap; width: auto; padding: 12px 12px 8px; border-right: 0; border-bottom: 1px solid var(--line); }
+.compacto .page-nav-title { flex: 0 0 100%; padding: 10px 40px 12px 6px; }
+.compacto.sem-barra .page-nav-title { padding-left: 44px; }
+.compacto .page-tab { gap: 6px; padding: 6px 8px; font-size: 12.5px; }
+.compacto .page-tab .count { margin-left: 2px; }
+.compacto .page-nav-note { display: none; }
+.compacto .page-body { position: static; }
+.compacto .page-inner { padding: 20px 16px 40px; }
+.compacto.sem-barra .setup-inner { padding-top: 60px; }
+/* Cada opção fica embaixo do texto dela. */
+.compacto .set-row { flex-direction: column; align-items: flex-start; gap: 10px; }
+.compacto .set-row > * { max-width: 100%; }
+.compacto :is(.notif-chips, .hidden-list) { justify-content: flex-start; }
+
+.compacto :is(.specs-view, .uso-view, .cmp-view) .chat-head .cmp-ico { display: none; }
+.compacto :is(.specs-view, .uso-view) .chat-sub { display: none; }
+.compacto .specs-view .chat-head .sel { max-width: 150px; }
+.compacto .specs-view .chat-head .sel-btn { max-width: 100%; }
+.sel-btn > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.specs-voltar { display: none; align-self: flex-start; }
+.compacto .specs-voltar { display: inline-flex; }
+/* Lista e documento no mesmo lugar; o que sai da vista guarda a rolagem. */
+.compacto .specs-body { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); }
+.compacto :is(.specs-lista, .specs-detalhe) { grid-area: 1 / 1; border-right: 0; }
+.compacto .specs-body:not(.lendo) .specs-detalhe, .compacto .specs-body.lendo .specs-lista { visibility: hidden; }
+.compacto .specs-detalhe { padding: 14px 16px 24px; }
+.compacto .specs-sessao { margin-left: 0; }
+.compacto .specs-tabs { flex-wrap: wrap; }
+.compacto .specs-tarefa { grid-template-columns: auto auto minmax(0, 1fr); }
+.compacto .specs-tarefa .btn { grid-column: 3; justify-self: start; }
+.compacto .uso-body { padding: 16px 16px 24px; }
+
+.cmp-cols { grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); }
+.cmp-abas { display: none; }
+.compacto .cmp-abas { display: flex; flex-wrap: wrap; gap: 6px; padding: 10px 14px; border-bottom: 1px solid var(--line); }
+.cmp-aba { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; padding: 5px 8px; border-radius: 8px; border: 1px solid var(--line); color: var(--muted); font-size: 12.5px; }
+.cmp-aba > span:nth-child(2) { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cmp-aba .cmp-pill { flex: none; }
+.cmp-aba:hover { color: var(--text); }
+.cmp-aba.sel { color: var(--text); background: var(--panel-3); border-color: var(--line-2); }
+.compacto .cmp-cols { grid-template-columns: minmax(0, 1fr); }
+.compacto .cmp-col:not(.na-aba) { display: none; }
+
+.empty { padding: 0 20px; text-align: center; }
+
+/* Janelas de diálogo: largura e altura da janela do Koda, com os botões finais sempre à vista. */
+@media (max-width: 640px) {
+  .modal { padding: 18px 16px; }
+  .engine-card-warn { position: static; grid-column: 2; }
+  .setup-grid, .set-grid { grid-template-columns: minmax(0, 1fr); }
+  .cmp-toast { max-width: calc(100vw - 36px); }
+}
+@media (max-height: 640px) {
+  .modal { max-height: calc(100vh - 32px); }
+  .modal:has(.modal-foot) { padding-bottom: 0; }
+  .modal-foot { position: sticky; bottom: 0; z-index: 1; margin-top: 14px; padding: 12px 0 16px; background: var(--panel); }
+}
