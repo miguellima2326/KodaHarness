@@ -46,8 +46,9 @@ cd src-tauri && cargo test
 
 ## Troca no PC do dono (PR 3)
 
-1. Fechar o Koda e copiar `~/.local/share/dev.miguel.cockpit` para outro lugar.
-2. Rodar `./scripts/instalar-linux.sh` com o canal Devel.
+1. Fechar o Koda.
+2. Rodar `./scripts/instalar-linux.sh --canal devel`. O script copia a pasta de dados antes da troca e mostra
+   onde ela ficou. Depois, escolher o canal Devel em Configurações → Geral.
 3. Conferir sessões, configurações, ícone na barra, conversa com cada agente, terminal, avisos com botões e
    ícone flutuante.
 4. Se os dados não aparecerem: restaurar a cópia e voltar com `./scripts/instalar-linux.sh --compilar`.
