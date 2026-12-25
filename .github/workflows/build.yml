@@ -1,17 +1,19 @@
 name: Build
 
-# Repositório privado: minutos do Actions são limitados (Windows conta 2x, macOS 10x).
+# Instaladores de teste. As versões publicadas saem de publicar.yml.
 #   PR para devel/main  -> checagem + instalador Windows
 #   push na main        -> checagem + Windows + Linux
-#   tag v* ou manual    -> tudo (inclui macOS) e rascunho de release
+#   manual              -> tudo (inclui macOS)
 # Os instaladores ficam em "Artifacts" na página da execução.
 on:
   pull_request:
     branches: [devel, main]
   push:
     branches: [main]
-    tags: ["v*"]
   workflow_dispatch:
+
+permissions:
+  contents: read
 
 concurrency:
   group: build-${{ github.ref }}
@@ -56,7 +58,7 @@ jobs:
           lin='{"nome":"Linux","os":"ubuntu-22.04","args":""}'
           arm='{"nome":"macOS (Apple Silicon)","os":"macos-latest","args":"--target aarch64-apple-darwin"}'
           x64='{"nome":"macOS (Intel)","os":"macos-latest","args":"--target x86_64-apple-darwin"}'
-          if [[ "$GITHUB_REF" == refs/tags/v* || "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
             lista="$win,$lin,$arm,$x64"
           elif [[ "$GITHUB_EVENT_NAME" == push ]]; then
             lista="$win,$lin"
@@ -72,8 +74,6 @@ jobs:
       fail-fast: false
       matrix: ${{ fromJSON(needs.plataformas.outputs.matrix) }}
     runs-on: ${{ matrix.os }}
-    permissions:
-      contents: write
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -98,13 +98,8 @@ jobs:
 
       - name: Gerar instaladores
         uses: tauri-apps/tauri-action@v0
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
           args: ${{ matrix.args }}
-          tagName: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || '' }}
-          releaseName: ${{ startsWith(github.ref, 'refs/tags/v') && format('Koda {0}', github.ref_name) || '' }}
-          releaseDraft: true
 
       - name: Guardar instaladores
         uses: actions/upload-artifact@v4

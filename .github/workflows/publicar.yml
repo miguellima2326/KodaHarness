@@ -1,0 +1,222 @@
+name: Publicar
+
+# Gera, assina e anuncia versões para o atualizador do Koda (specs/021-atualizacao-automatica).
+#   push na devel -> canal Devel, publicado na hora (Windows e Linux)
+#   tag v*        -> canal Estável, em rascunho até o dono publicar (inclui macOS)
+# Só roda com a variável do repositório PUBLICAR = sim, ligada depois de criar a chave
+# e o ambiente `publicacao` (quickstart.md da spec).
+on:
+  push:
+    branches: [devel]
+    tags: ["v*"]
+    paths-ignore: ["specs/**", "**.md"]
+  workflow_dispatch:
+
+# Uma publicação por vez em cada canal. A que está rodando termina; na espera fica só a mais nova.
+concurrency:
+  group: publicar-${{ github.ref_type }}-${{ github.ref_type == 'tag' && 'estavel' || github.ref_name }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  versao:
+    name: Calcular versão
+    if: vars.PUBLICAR == 'sim' && (github.ref == 'refs/heads/devel' || startsWith(github.ref, 'refs/tags/v'))
+    runs-on: ubuntu-latest
+    outputs:
+      versao: ${{ steps.v.outputs.versao }}
+      matriz: ${{ steps.m.outputs.matriz }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # títulos dos commits desde a última versão
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - id: v
+        run: node scripts/publicar.mjs versao
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - id: m
+        env:
+          ESTAVEL: ${{ steps.v.outputs.estavel }}
+        run: |
+          lista='{"nome":"Windows","os":"windows-latest","alvo":""},{"nome":"Linux","os":"ubuntu-22.04","alvo":""}'
+          if [ "$ESTAVEL" = true ]; then
+            lista="$lista"',{"nome":"macOS (Apple Silicon)","os":"macos-latest","alvo":"aarch64-apple-darwin"},{"nome":"macOS (Intel)","os":"macos-latest","alvo":"x86_64-apple-darwin"}'
+          fi
+          echo "matriz={\"include\":[$lista]}" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: publicacao
+          path: publicacao/
+          if-no-files-found: error
+
+  checar:
+    name: Tipos e testes
+    needs: versao
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - name: Dependências do sistema
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      - run: pnpm test
+      - run: cargo test --manifest-path src-tauri/Cargo.toml
+
+  # Sem a chave de assinatura: nada do que roda aqui consegue ler.
+  montar:
+    name: Montar ${{ matrix.nome }}
+    needs: [versao, checar]
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.versao.outputs.matriz) }}
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    env:
+      VERSAO: ${{ needs.versao.outputs.versao }}
+      ALVO: ${{ matrix.alvo }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: publicacao
+          path: publicacao
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - name: Dependências do sistema (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.alvo }}
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+          key: ${{ matrix.alvo }}
+      - run: pnpm install --frozen-lockfile
+      - name: Gerar instaladores
+        run: pnpm tauri build --config publicacao/tauri.json ${ALVO:+--target "$ALVO"}
+      - name: Juntar os arquivos desta versão
+        run: |
+          mkdir instaladores
+          pacotes="src-tauri/target/${ALVO:+$ALVO/}release/bundle"
+          find "$pacotes" -maxdepth 2 -type f \
+            \( -name '*.exe' -o -name '*.msi' -o -name '*.deb' -o -name '*.rpm' -o -name '*.AppImage' -o -name '*.dmg' \) \
+            -name "*$VERSAO*" -exec cp {} instaladores/ \;
+          if [ "$RUNNER_OS" = macOS ]; then
+            tar -czf "instaladores/Koda_${VERSAO}_${ALVO%%-*}.app.tar.gz" -C "$pacotes/macos" Koda.app
+          fi
+          ls -l instaladores
+      - uses: actions/upload-artifact@v4
+        with:
+          name: instaladores-${{ strategy.job-index }}
+          path: instaladores/
+          if-no-files-found: error
+
+  # Única etapa com a chave. O ambiente só aceita a devel e as tags v*.
+  assinar:
+    name: Assinar
+    needs: [versao, checar, montar]
+    # Se uma plataforma falhou, as outras seguem.
+    if: ${{ !cancelled() && needs.versao.result == 'success' && needs.checar.result == 'success' }}
+    runs-on: ubuntu-latest
+    environment: publicacao
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: CLI do Tauri, sem rodar scripts de pacotes
+        run: |
+          corepack enable
+          corepack prepare pnpm@9.15.9 --activate
+          pnpm install --frozen-lockfile --ignore-scripts
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: instaladores-*
+          path: instaladores
+          merge-multiple: true
+      - name: Assinar
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          VERSAO: ${{ needs.versao.outputs.versao }}
+        run: |
+          if [ -z "$TAURI_SIGNING_PRIVATE_KEY" ]; then
+            echo "::error::Falta o segredo TAURI_SIGNING_PRIVATE_KEY no ambiente publicacao"
+            exit 1
+          fi
+          for f in instaladores/*; do
+            case "$f" in *.dmg) continue ;; esac
+            pnpm exec tauri signer sign --app-version "$VERSAO" "$f" > /dev/null
+            test -s "$f.sig"
+          done
+          ls -l instaladores
+      - uses: actions/upload-artifact@v4
+        with:
+          name: assinados
+          path: instaladores/
+          if-no-files-found: error
+
+  anunciar:
+    name: Anunciar
+    needs: [versao, assinar]
+    if: ${{ !cancelled() && needs.assinar.result == 'success' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@v4
+        with:
+          name: publicacao
+          path: publicacao
+      - uses: actions/download-artifact@v4
+        with:
+          name: assinados
+          path: assinados
+      - run: node scripts/publicar.mjs anunciar assinados
+      - name: Apagar versões antigas do Devel
+        if: github.ref_type == 'branch'
+        run: node scripts/publicar.mjs limpar

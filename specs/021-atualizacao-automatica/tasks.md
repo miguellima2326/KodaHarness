@@ -18,14 +18,14 @@ Formato: `- [ ] T### [P?] [História?] descrição com caminho`. **(dono)** marc
 
 **Meta**: todo merge na `devel` vira uma versão assinada e anunciada. **Teste**: seção "Esteira (PR 1)" do quickstart.
 
-- [ ] T003 [P] [H2] `tests/publicar.test.ts`: número por canal (research §3), recusa de número que não cresce, novidades com até 10 versões, JSON com plataforma ausente, nenhuma plataforma, limpeza que só pega `devel-v*` e mantém 10
-- [ ] T004 [H2] `scripts/publicar-logic.mjs`: funções puras que atendem T003; formato em `contracts/anuncio.md`; número conforme Versão em `data-model.md`
-- [ ] T005 [H2] `scripts/publicar.mjs`: subcomandos `versao`, `anunciar` e `limpar`, usando `git` e `gh`; títulos de commit entram como dado, nunca dentro de um comando de shell
-- [ ] T006 [H2] `.github/workflows/publicar.yml`, etapas `versao`, `checar` e `montar`: push na `devel` (ignorando `specs/**` e `**.md`) e tags `v*`; uma publicação por vez por canal, sem cancelar a que está rodando; versão aplicada em `package.json`, `tauri.conf.json` e `Cargo.toml` só no build; histórico completo do git para as novidades
-- [ ] T007 [H2] `.github/workflows/publicar.yml`, etapa `assinar`: ambiente `publicacao`, dependências com `--ignore-scripts`, segredos só no passo de `tauri signer sign --app-version`, sem `verbose`
-- [ ] T008 [H2] `.github/workflows/publicar.yml`, etapa `anunciar`: arquivos primeiro e JSON por último; Devel como pré-lançamento mais limpeza; Estável como rascunho com texto de `docs/releases/`; `contents: write` só aqui; anuncia o que passou se uma plataforma falhar (contrato)
-- [ ] T009 [H2] `.github/workflows/build.yml`: tirar as tags, a criação de release e o comentário "Repositório privado"; manter PR, `main` e execução manual
-- [ ] T010 [H2] Depois do merge do PR 1: roteiro "Esteira (PR 1)" do quickstart; anotar o tempo até o anúncio e conferir uma assinatura com a chave pública
+- [x] T003 [P] [H2] `tests/publicar.test.ts`: número por canal (research §3), recusa de número que não cresce, novidades com até 10 versões, JSON com plataforma ausente, nenhuma plataforma, limpeza que só pega `devel-v*` e mantém 10
+- [x] T004 [H2] `scripts/publicar-logic.mjs`: funções puras que atendem T003; formato em `contracts/anuncio.md`; número conforme Versão em `data-model.md`
+- [x] T005 [H2] `scripts/publicar.mjs`: subcomandos `versao`, `anunciar` e `limpar`, usando `git` e `gh`; títulos de commit entram como dado, nunca dentro de um comando de shell
+- [x] T006 [H2] `.github/workflows/publicar.yml`, etapas `versao`, `checar` e `montar`: push na `devel` (ignorando `specs/**` e `**.md`) e tags `v*`; uma publicação por vez por canal, sem cancelar a que está rodando; versão aplicada só no build, por `tauri build --config`; histórico completo do git para as novidades
+- [x] T007 [H2] `.github/workflows/publicar.yml`, etapa `assinar`: ambiente `publicacao`, dependências com `--ignore-scripts`, segredos só no passo de `tauri signer sign --app-version`, sem `verbose`
+- [x] T008 [H2] `.github/workflows/publicar.yml`, etapa `anunciar`: arquivos primeiro e JSON por último; Devel como pré-lançamento mais limpeza; Estável como rascunho com texto de `docs/releases/`; `contents: write` só aqui; anuncia o que passou se uma plataforma falhar (contrato)
+- [x] T009 [H2] `.github/workflows/build.yml`: tirar as tags, a criação de release e o comentário "Repositório privado"; manter PR, `main` e execução manual
+- [ ] T010 [H2] Com T001 pronta e `PUBLICAR` = `sim`: roteiro "Esteira (PR 1)" do quickstart; anotar o tempo até o anúncio e conferir uma assinatura com a chave pública
 
 ## Fase 3: Base do app (bloqueia as histórias seguintes) · PR 2
 
