@@ -4,6 +4,7 @@ import { Select } from "./Select";
 import { abrirNoNavegador, abrirPr, branchAtual, branchesExistentes, branchesRemotas, chavePreferencia, type ResultadoPr } from "../github";
 import { comCloses, tituloDoPr, type IssueVinculada } from "../issue-logic";
 import { destinoSugerido, nomeDeBranch, precisaBranchNova, textoSugerido } from "../github-logic";
+import { focoNaJanela } from "../foco";
 
 /** Formulário do "Abrir PR": título, descrição e destino, já sugeridos (FR-002). */
 export function OpenPrDialog({ cwd, repo, branchPadrao, tituloSessao, arquivos, issue, onClose, onDone }: {
@@ -60,7 +61,7 @@ export function OpenPrDialog({ cwd, repo, branchPadrao, tituloSessao, arquivos, 
 
   return (
     <div className="overlay" onMouseDown={(e) => e.target === e.currentTarget && !enviando && onClose()}>
-      <div className="modal pr-modal">
+      <div className="modal pr-modal" tabIndex={-1} ref={focoNaJanela}>
         <div className="modal-head">
           <h2><GitPullRequest size={16} /> Abrir pull request</h2>
           <button className="icon-btn" onClick={onClose} disabled={enviando}><X size={16} /></button>

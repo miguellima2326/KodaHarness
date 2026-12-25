@@ -17,6 +17,7 @@ import { pastasRecentes } from "../projeto-logic";
 import { carregarPreparacao, raizDoRepo, salvarPreparacao, type PrepCarregada } from "../worktree";
 import type { Preparacao } from "../worktree-logic";
 import { PrepDialog } from "./PrepDialog";
+import { focoNaJanela } from "../foco";
 
 export interface NewSessionOpts { engine: EngineId; cwd: string; model: string; permissionMode: string; branch?: string; prep?: { raiz: string; prep: Preparacao }; issue?: { vinculada: IssueVinculada; mensagem: string; avisar: boolean } }
 
@@ -140,7 +141,7 @@ export function NewSession({ home, pasta, sessoes, onNovoProjeto, onCreate, onAb
 
   return (
     <div className="overlay" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="modal">
+      <div className="modal" tabIndex={-1} ref={focoNaJanela}>
         <div className="modal-head">
           <h2>Nova sessão</h2>
           <button className="icon-btn" onClick={onClose}><X size={16} /></button>

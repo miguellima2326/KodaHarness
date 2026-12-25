@@ -1235,3 +1235,4 @@ button.link { color: var(--accent); text-decoration: underline; padding: 0; font
 .atu-barra { height: 4px; border-radius: 999px; background: var(--line); overflow: hidden; }
 .atu-barra span { display: block; height: 100%; background: var(--accent); transition: width .2s; }
 .atu-notas-txt { max-height: 60vh; overflow: auto; }
+.modal:focus { outline: none; }
