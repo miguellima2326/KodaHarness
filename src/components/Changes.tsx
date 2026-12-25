@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ChevronRight, ChevronDown, RefreshCw, GitBranch, GitCommitHorizontal, Send, X, MessageSquare, Check, FolderGit2, Trash2, AlertTriangle } from "lucide-react";
+import { ChevronRight, ChevronDown, RefreshCw, GitBranch, GitCommitHorizontal, Send, X, MessageSquare, Check, FolderGit2, Trash2, AlertTriangle, Hand } from "lucide-react";
 import type { FilePatch } from "../types";
 import { limparWorktree } from "../worktree";
 import { commitAll, commitArquivos, fileDiff, removeWorktree, repoState, worktreeInfo, type ChangedFile, type RepoState, type WorktreeInfo } from "../git";
@@ -23,7 +23,11 @@ const STATUS_TITLE: Record<ChangedFile["status"], string> = {
 };
 
 /** Painel de arquivos alterados no repositório da sessão: diff, comentários por linha e commit. */
-export function ChangesPanel({ cwd, title, issue, refreshKey, busy, onSendReview, onClose, onWorktreeRemoved }: {
+export function ChangesPanel({ cwd, title, issue, refreshKey, busy, modo, onVerPedido, onSendReview, onClose, onWorktreeRemoved }: {
+  /** Ao lado da conversa, por cima dela, ou guardado (fechado sem perder os comentários). */
+  modo: "lado" | "cima" | "guardado";
+  /** O agente espera a pessoa e o painel está cobrindo o pedido. */
+  onVerPedido?: () => void;
   cwd: string;
   title: string;
   issue?: IssueVinculada;
@@ -76,7 +80,7 @@ export function ChangesPanel({ cwd, title, issue, refreshKey, busy, onSendReview
     return () => clearInterval(t);
   }, [refresh]);
 
-  if (!repo) return <aside className="changes"><div className="changes-empty">Lendo o repositório…</div></aside>;
+  if (!repo) return <aside className={`changes ${modo}`}><div className="changes-empty">Lendo o repositório…</div></aside>;
 
   const toggle = async (f: ChangedFile) => {
     if (repo.kind !== "repo") return;
@@ -162,14 +166,20 @@ export function ChangesPanel({ cwd, title, issue, refreshKey, busy, onSendReview
     : { add: 0, del: 0 };
 
   return (
-    <aside className="changes">
+    <aside className={`changes ${modo}`}>
       <div className="changes-head">
         <b>Alterações</b>
-        {repo.kind === "repo" && <span className="changes-branch"><GitBranch size={12} /> {repo.branch}</span>}
+        {repo.kind === "repo" && <span className="changes-branch"><GitBranch size={12} /> <span title={repo.branch}>{repo.branch}</span></span>}
         <span className="grow" />
         <button className="icon-btn" title="Atualizar" onClick={refresh}><RefreshCw size={14} className={loading ? "spin" : ""} /></button>
         <button className="icon-btn" title="Fechar painel" onClick={onClose}><X size={15} /></button>
       </div>
+      {onVerPedido && (
+        <div className="changes-espera" role="status">
+          <Hand size={14} /> <span>O agente está esperando você</span>
+          <button className="btn sm" onClick={onVerPedido}>Ver</button>
+        </div>
+      )}
 
       {wt && (
         <div className={`wt-bar ${wtAsk ? "ask" : ""}`}>
@@ -267,7 +277,7 @@ export function ChangesPanel({ cwd, title, issue, refreshKey, busy, onSendReview
                                   }}
                                 />
                                 <div className="note-actions">
-                                  <span className="faint">Ctrl+Enter salva · Esc cancela</span>
+                                  <span className="faint">Ctrl+Enter salva · Esc {modo === "cima" ? "sai do campo" : "cancela"}</span>
                                   <span className="grow" />
                                   <button className="btn" onClick={() => setEditing(null)}>Cancelar</button>
                                   <button className="btn primary" onClick={() => saveNote(p.path, r)}>Comentar</button>

@@ -7,8 +7,14 @@ const CLICAVEL = `${CAMPO}, button, a, label, summary, [role=button], [role=opti
 
 /** Uma janela ou lista aberta por cima fica com o teclado. */
 const livre = (caixa: HTMLElement | null) =>
-  !!caixa && caixa.offsetParent !== null && !document.querySelector(".overlay, .sel-menu");
+  !!caixa && caixa.offsetParent !== null && !caixa.closest("[inert]") && !document.querySelector(".overlay, .sel-menu, .mais-menu");
 const emCampo = () => !!document.activeElement?.closest(CAMPO);
+
+/** Devolve o teclado à caixa de mensagem depois de fechar o que estava por cima dela. */
+export const focarCaixa = () => {
+  const caixa = document.querySelector<HTMLTextAreaElement>(".composer textarea:not(.colado-edit)");
+  if (livre(caixa) && !emCampo()) caixa!.focus({ preventScroll: true });
+};
 
 /** Com a conversa na tela, dá para escrever sem clicar na caixa de mensagem. */
 export function useFocoNaCaixa(ref: RefObject<HTMLTextAreaElement | null>) {

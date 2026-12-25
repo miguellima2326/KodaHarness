@@ -66,6 +66,7 @@ A barra não se recolhe sozinha para dar lugar às alterações: em 960 px, quem
 | Cabeçalho | `App.tsx`, `src/components/MenuMais.tsx` (novo) | em área estreita, Rodar, Preparação, Terminal e Encerrar vão para "⋯"; Alterações e Parar ficam |
 | Caixa de mensagem | `Composer.tsx`, `Select.tsx`, `App.css` | ícones no lugar dos textos; `aria-label` e `title` com o nome escolhido |
 | Alterações | `src/components/Changes.tsx`, `App.css` | por cima, com fechar e a faixa "O agente está esperando você · **Ver**" |
+| Rolagem | `src/rolagem.ts` (novo) | ao mudar a largura, mantém o fim da conversa ou o trecho que estava sendo lido |
 | Teclado | `src/foco.ts`, `src/atalho.ts` | o que está coberto fica `inert` e não recebe tecla nem atalho |
 | Projetos | `App.css` | a branch encolhe antes do nome |
 | Outras telas | `Settings.tsx`, `Extensions.tsx`, `SpecsView.tsx`, `CompareView.tsx`, `App.css` | história 5 |
@@ -79,6 +80,8 @@ A barra não se recolhe sozinha para dar lugar às alterações: em 960 px, quem
 - **Ctrl+B**: com o foco no terminal, vai para o terminal. No macOS, Cmd+B vale também ali, porque o terminal
   não o usa.
 - **Foco**: ao abrir a gaveta, vai para ela; ao fechar, volta para a caixa de mensagem.
+- **Fechar as alterações por cima**: só esconde. Os comentários ainda não enviados continuam lá, e a preferência de
+  janela larga não muda. Ao entrar numa sessão em janela estreita, aparece a conversa.
 - **Pedido de permissão**: não fecha nada sozinho. Aparece a contagem no botão da barra e a faixa nas
   alterações.
 - **Comparar**: em área estreita, abas com o estado de cada agente; as colunas escondidas continuam montadas.

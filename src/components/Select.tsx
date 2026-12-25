@@ -7,7 +7,7 @@ export type { Option };
 
 /** Seletor estilizado. Abre para cima por padrão (compositor) ou para baixo com `down`; vira sozinho se não couber. */
 export function Select({
-  value, options, onChange, title, down, wide,
+  value, options, onChange, title, down, wide, icone,
 }: {
   value: string;
   options: Option[];
@@ -15,6 +15,8 @@ export function Select({
   title?: string;
   down?: boolean;
   wide?: boolean;
+  /** Para a opção sem ícone, quando só ele cabe (caixa de mensagem estreita). */
+  icone?: Option["icon"];
 }) {
   const [open, setOpen] = useState(false);
   const [hi, setHi] = useState(0);
@@ -41,6 +43,8 @@ export function Select({
   useEffect(() => { if (open) menu.current?.querySelector(".sel-opt.hi")?.scrollIntoView({ block: "nearest" }); }, [open, hi]);
   const cur = options.find((o) => o.id === value) ?? options[0] ?? { id: value, label: value };
   const Icon = cur.icon;
+  const Reserva = Icon ? undefined : icone;
+  const nome = title ? `${title}: ${cur.label}` : undefined;
 
   useEffect(() => {
     if (!open) return;
@@ -64,8 +68,9 @@ export function Select({
         if (e.key === "Enter") { e.preventDefault(); pick(options[hi].id); }
       }}
     >
-      <button className={`sel-btn ${cur.tone ?? ""}`} title={title} onClick={() => setOpen(!open)}>
+      <button className={`sel-btn ${cur.tone ?? ""}`} title={nome} aria-label={nome} aria-expanded={open} onClick={() => setOpen(!open)}>
         {Icon && <Icon size={13} />}
+        {Reserva && <i className="sel-reserva"><Reserva size={13} /></i>}
         <span>{cur.label}</span>
         <ChevronUp size={12} className="sel-chev" />
       </button>

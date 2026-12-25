@@ -1,10 +1,11 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { FilaPedidos } from "./FilaPedidos";
 import type { PedidoPendente } from "../aprovar-logic";
-import { ChevronDown, FolderOpen, Plus, RefreshCw, Search, GitBranch, Settings, Puzzle, Server, Bot, Pin, EyeOff, History, Columns3, ListChecks, PictureInPicture2 } from "lucide-react";
+import { ChevronDown, FolderOpen, Plus, RefreshCw, Search, GitBranch, Settings, Puzzle, Server, Bot, Pin, EyeOff, History, Columns3, ListChecks, PictureInPicture2, PanelLeft } from "lucide-react";
 import type { EngineId, Session } from "../types";
 import type { Uso } from "../usage-logic";
 import { UsagePanel } from "./UsagePanel";
+import { alternarBarra, fecharGaveta, MAC, mostrarBarra } from "../layout";
 import { AvisoAtualizacao } from "./Atualizacao";
 import { adapterOf, ENGINE_ORDER } from "../engines";
 import { updateSettings, useSettings } from "../settings";
@@ -39,8 +40,10 @@ function StatusDot({ s }: { s: Session }) {
 }
 
 export function Sidebar({
-  sessions: todas, selected, home, usos, view, onSelect, onNew, onNovoProjeto, onMarca, onPainel, onRefresh, onView, comparacoes, cmpSel, onNewCmp, onCmp, pedidos, onResponder,
+  sessions: todas, selected, home, usos, view, modo, onMarca, onPainel, onRefresh, comparacoes, cmpSel, pedidos, onResponder, ...sair
 }: {
+  /** Ao lado da conversa, fora da tela ou por cima dela (specs/022). */
+  modo: "lado" | "fora" | "gaveta";
   sessions: Session[];
   selected?: string;
   home: string;
@@ -61,6 +64,21 @@ export function Sidebar({
   pedidos: PedidoPendente[];
   onResponder: (p: PedidoPendente, escolha: "allow" | "always" | "deny") => void;
 }) {
+  // O que leva a outra tela ou abre uma janela fecha a gaveta.
+  const onSelect = (id: string) => { fecharGaveta(); sair.onSelect(id); };
+  const onNew = (pasta?: string) => { fecharGaveta(); sair.onNew(pasta); };
+  const onNovoProjeto = () => { fecharGaveta(); sair.onNovoProjeto(); };
+  const onView: typeof sair.onView = (v) => { fecharGaveta(); sair.onView(v); };
+  const onNewCmp = () => { fecharGaveta(); sair.onNewCmp(); };
+  const onCmp = (id: string) => { fecharGaveta(); sair.onCmp(id); };
+  // Ctrl+Shift+P abre a fila de pedidos, que mora aqui: a barra precisa estar à vista.
+  useEffect(() => {
+    const k = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === "p" && pedidos.length) mostrarBarra();
+    };
+    window.addEventListener("keydown", k);
+    return () => window.removeEventListener("keydown", k);
+  }, [pedidos.length]);
   const settings = useSettings();
   // Sessões de comparações ficam dentro da comparação, não na lista de projetos (specs/007).
   const pastasCmp = useMemo(() => new Set(comparacoes.flatMap((c) => c.participantes.map((p) => p.cwd).filter(Boolean))), [comparacoes]);
@@ -130,9 +148,10 @@ export function Sidebar({
   );
 
   return (
-    <aside className="sidebar">
+    <aside className={`sidebar ${modo}`} tabIndex={-1}>
       <div className="side-top" data-tauri-drag-region>
         <span className="brand"><img src="/koda.svg" width={20} height={20} alt="" /> Koda</span>
+        <button className="icon-btn" title={`Recolher a barra lateral (${MAC ? "Cmd" : "Ctrl"}+B)`} onClick={alternarBarra}><PanelLeft size={15} /></button>
         <button className="icon-btn" title="Recarregar histórico" onClick={onRefresh}><RefreshCw size={15} /></button>
         <button className={`icon-btn ${view === "specs" ? "on" : ""}`} title="Specs: features do projeto pelo método SDD" onClick={() => onView("specs")}><ListChecks size={15} /></button>
         <button className="icon-btn" title="Nova comparação: a mesma tarefa para vários agentes (Ctrl+Shift+N)" onClick={onNewCmp}><Columns3 size={15} /></button>
@@ -195,7 +214,7 @@ export function Sidebar({
                   {fixado ? <Pin size={12} className="pin-on" /> : <FolderOpen size={13} />}
                   <span className="group-name">{projectName(cwd, home)}</span>
                   {rotuloDaPasta(cwd) && <span className="mach-tag" title={separar(cwd).path}><Server size={10} /> {rotuloDaPasta(cwd)}</span>}
-                  {branch && <span className="branch"><GitBranch size={11} />{branch}</span>}
+                  {branch && <span className="branch" title={branch}><GitBranch size={11} /><span>{branch}</span></span>}
                   <span className="count">{list.length}</span>
                 </button>
                 <span className="group-acts">
