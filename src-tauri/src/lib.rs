@@ -1,6 +1,8 @@
 mod anexos;
 mod engine;
 mod files;
+#[cfg(target_os = "linux")]
+mod grafico;
 mod attention;
 mod aviso_botoes;
 mod celular;
@@ -19,6 +21,8 @@ fn home_dir() -> String {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    #[cfg(target_os = "linux")]
+    grafico::preparar();
     tauri::Builder::default()
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_dialog::init())
