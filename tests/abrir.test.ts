@@ -11,6 +11,12 @@ test("site, e-mail e telefone abrem fora; âncora fica na página", () => {
   assert.equal(destinoDoLink("#nota-1").tipo, "pagina");
 });
 
+test("site escrito sem https também abre fora", () => {
+  for (const s of ["github.com/tauri-apps/tauri", "youtu.be/abc?t=1", "www.youtube.com", "www.youtube.com/watch?v=a", "gist.github.com/x"])
+    assert.deepEqual(destinoDoLink(s, "/p"), { tipo: "fora", alvo: `https://${s}` });
+  for (const s of ["src/App.tsx", "README.md", "site.com", "src/github.com/x.ts", "docs.v2/guia.md"]) assert.equal(destinoDoLink(s, "/p").tipo, "arquivo", s);
+});
+
 test("link de arquivo vira caminho completo, sem linha nem âncora", () => {
   assert.deepEqual(destinoDoLink("src/App.tsx#L42", "/p/app"), arq("/p/app/src/App.tsx"));
   assert.deepEqual(destinoDoLink("./a%20b.md", "/p/app/"), arq("/p/app/a b.md"));

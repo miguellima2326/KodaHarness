@@ -9,6 +9,8 @@ export type Destino =
   | { tipo: "arquivo"; caminho: string; local: boolean }
   | { tipo: "nada" };
 
+/** "github.com/x", "www.site.org": site escrito sem https. Sem barra nem www pode ser nome de arquivo. */
+const SITE = /^(www\.[a-z0-9-]+(\.[a-z0-9-]+)+([/?#]|$)|([a-z0-9-]+\.)+(com|org|net|io|dev|br|be|app|ai|gg|tv|co|me|edu|gov)(:\d+)?\/)/i;
 const ABSOLUTO = /^(\/|[a-z]:[\\/])/i;
 
 /** `href`: como está no link. `cwd`: pasta da sessão, ou `ssh://máquina/pasta`. */
@@ -16,6 +18,7 @@ export function destinoDoLink(href: string | null | undefined, cwd = ""): Destin
   const h = (href ?? "").trim();
   if (h.startsWith("#")) return { tipo: "pagina" };
   if (/^(https?:\/\/|mailto:|tel:)/i.test(h)) return { tipo: "fora", alvo: h };
+  if (SITE.test(h)) return { tipo: "fora", alvo: `https://${h}` };
   let c = h.replace(/^file:\/\/(localhost)?(?=\/)/i, "").replace(/^\/(?=[a-z]:[\\/])/i, "");
   // Sobrou outro protocolo (javascript:, data:…)? "x.ts:12" não é um.
   if (/^[a-z][a-z0-9+.-]*:(?!\d+(:\d+)?$)/i.test(c) && !ABSOLUTO.test(c)) return { tipo: "nada" };
@@ -30,4 +33,4 @@ export function destinoDoLink(href: string | null | undefined, cwd = ""): Destin
 
 /** O padrão do markdown apaga endereço de arquivo (`file://`, `C:\`, `x.ts:12`); o clique precisa dele. */
 export const enderecoNoMarkdown = (url: string) =>
-  destinoDoLink(url).tipo === "arquivo" ? url : defaultUrlTransform(url);
+  ["arquivo", "fora"].includes(destinoDoLink(url).tipo) ? url : defaultUrlTransform(url);
