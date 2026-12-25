@@ -39,6 +39,7 @@ App desktop (Tauri 2 + React + Rust) para várias sessões de agentes de código
 - Lançar Estável: `docs/releases/vX.Y.0.md` + número em `package.json`, `src-tauri/tauri.conf.json`, `Cargo.toml` e `Cargo.lock`; PR `devel` → `main`; tag `vX.Y.0`; o dono confere o rascunho e publica
 - Instalar no Linux: `scripts/instalar-linux.sh` baixa o AppImage do canal (`--canal devel`) para `~/.local/bin/koda`; `--compilar` usa o código
 - Atualizar o app (specs/021): `src/atualizacao-logic.ts` (puro, testado: estados, ocupado, novidades) + `src/atualizacao.ts`; aviso em `components/Atualizacao.tsx`; `src-tauri/src/atualizacao.rs` procura, baixa, confere a assinatura e troca o app. Teste local: `--features teste-atualizacao` lê o JSON de `KODA_ATUALIZACAO_JSON` (nunca na esteira)
+- Som no AppImage: `scripts/som-appimage.sh` escolhe os plugins do GStreamer que entram no pacote; a esteira precisa de `GSTREAMER_PLUGINS_DIR` antes do build
 - Links e `.md` abertos fora do app: `src/abrir.ts` → `abrir_fora` (`ambiente.rs`). O clique é ouvido na janela: um `stopPropagation` no caminho mata o link
 - Janelas flutuantes: rótulos `bolha` e `painel` (main.tsx escolhe pelo rótulo), estado em `painel-logic.ts`, Rust em `src-tauri/src/anexos.rs`
 - Rodar: `pnpm tauri dev`
