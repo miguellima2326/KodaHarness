@@ -75,7 +75,7 @@ Formato: `- [ ] T### [P?] [História?] descrição com caminho`. **(dono)** marc
 
 ## Fase 9: Lançamento
 
-- [ ] T033 `docs/releases/v0.3.0.md` e versão `0.3.0` em `package.json`, `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml` e `src-tauri/Cargo.lock`; depois do lançamento, a `devel` precisa ter esse número
+- [x] T033 `docs/releases/v0.3.0.md` e versão `0.3.0` em `package.json`, `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml` e `src-tauri/Cargo.lock`; depois do lançamento, a `devel` precisa ter esse número
 - [ ] T034 **(dono)** PR `devel` → `main`, tag `v0.3.0`, conferir o rascunho e publicar
 - [ ] T035 **(dono)** Teste em um Mac: atualizar de `0.3.0` para a estável seguinte. Até passar, `src-tauri/src/atualizacao.rs` trata o macOS como "abrir página"
 
