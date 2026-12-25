@@ -51,7 +51,7 @@ O **Koda** é um app desktop feito em [Tauri 2](https://tauri.app) (Rust + React
 
 ## Instalação
 
-Baixe o instalador da sua plataforma na página de [**Releases**](../../releases). Versões de teste de cada mudança ficam em [**Actions**](../../actions/workflows/build.yml) → execução mais recente → *Artifacts*.
+Baixe o instalador da sua plataforma na página de [**Releases**](../../releases/latest). Depois disso, o Koda avisa quando sai versão nova: veja [Atualizações](#atualizações).
 
 > O Koda ainda não tem assinatura digital, então o sistema pode avisar na primeira vez que você abrir. As instruções abaixo mostram como liberar.
 
@@ -70,13 +70,30 @@ Para os agentes funcionarem no Windows, instale também o [Git for Windows](http
 | Ubuntu, Debian, Mint, Pop!_OS | `.deb` | `sudo apt install ./Koda_*_amd64.deb` |
 | Fedora, openSUSE | `.rpm` | `sudo dnf install ./Koda-*.x86_64.rpm` |
 | Qualquer uma | `.AppImage` | `chmod +x Koda_*.AppImage && ./Koda_*.AppImage` |
-| Arch, Manjaro, CachyOS | código-fonte | veja [Compilar do código-fonte](#compilar-do-código-fonte) e use `./scripts/instalar-linux.sh` |
+| Arch, Manjaro, CachyOS | script | clone o repositório e rode `./scripts/instalar-linux.sh`: baixa o AppImage e cria o atalho no menu, sem sudo |
 
 ### macOS 11 ou mais novo
 
 1. Baixe o `.dmg` do seu Mac: **`aarch64`** para Apple Silicon (M1 em diante) ou **`x64`** para Intel.
 2. Arraste o Koda para *Aplicativos*.
 3. Na primeira vez, clique com o botão direito no app → **Abrir**. Se o macOS disser que o app "está danificado", rode `xattr -cr /Applications/Koda.app` no Terminal.
+
+### Atualizações
+
+O Koda procura versão nova ao abrir e a cada 4 horas. Quando acha, mostra um aviso na barra lateral com **O que mudou** e **Atualizar**. Ele baixa, confere a assinatura, espera os agentes terminarem e reabre atualizado. Nada é instalado sem você clicar.
+
+| Instalado por | Como atualiza |
+|---|---|
+| `-setup.exe` (Windows), `.AppImage` ou `instalar-linux.sh` | dentro do app, com um clique |
+| `.msi`, `.deb`, `.rpm`, macOS | o aviso abre a página de download |
+| Compilado do código | não procura; atualize o código e compile de novo |
+
+Em **Configurações → Geral** dá para procurar na hora, desligar a procura automática e escolher o canal:
+
+- **Estável** (padrão): só os lançamentos.
+- **Devel**: cada mudança assim que entra, e pode ter defeitos. Só Windows e Linux.
+
+O atualizador chega na versão `0.3.0`. Quem tem uma versão anterior precisa instalar essa à mão, uma última vez.
 
 ## Agentes
 
@@ -127,12 +144,14 @@ pnpm tauri dev      # abre o Koda em modo de desenvolvimento
 pnpm tauri build    # gera os instaladores em src-tauri/target/release/bundle/
 ```
 
-### 3. Instalar no menu (Linux, sem instalador)
+### 3. Instalar no menu (Linux)
 
 ```bash
-./scripts/instalar-linux.sh             # compila e instala em ~/.local (sem sudo)
-./scripts/instalar-linux.sh --so-icone  # só o ícone e o atalho, para usar com `pnpm tauri dev`
-./scripts/instalar-linux.sh --remover   # desinstala
+./scripts/instalar-linux.sh                # baixa a versão estável e instala em ~/.local (sem sudo)
+./scripts/instalar-linux.sh --canal devel  # baixa a versão mais recente do canal Devel
+./scripts/instalar-linux.sh --compilar     # compila do código em vez de baixar
+./scripts/instalar-linux.sh --so-icone     # só o ícone e o atalho, para usar com `pnpm tauri dev`
+./scripts/instalar-linux.sh --remover      # desinstala; sessões e configurações ficam
 ```
 
 O atalho `koda.desktop` é o que faz o KDE e o GNOME mostrarem o ícone do Koda na barra de tarefas. Sem ele aparece um ícone genérico.

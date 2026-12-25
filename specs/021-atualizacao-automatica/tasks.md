@@ -69,8 +69,8 @@ Formato: `- [ ] T### [P?] [História?] descrição com caminho`. **(dono)** marc
 
 ## Fase 8: Instalação no Arch · PR 3
 
-- [ ] T030 `scripts/instalar-linux.sh`: baixar o AppImage do canal (`--canal estavel|devel`, padrão Estável) para arquivo temporário e trocar só no fim; `--compilar` mantém o jeito atual; `--so-icone` e `--remover` continuam iguais; copiar a pasta de dados antes da primeira troca
-- [ ] T031 [P] `README.md` (instalação, canais, como cada tipo atualiza) e `CLAUDE.md` (mapa, como lançar versão, `MENOR` sempre sobe)
+- [x] T030 `scripts/instalar-linux.sh`: baixar o AppImage do canal (`--canal estavel|devel`, padrão Estável) para arquivo temporário e trocar só no fim; `--compilar` mantém o jeito atual; `--so-icone` e `--remover` continuam iguais; copiar a pasta de dados antes da primeira troca
+- [x] T031 [P] `README.md` (instalação, canais, como cada tipo atualiza) e `CLAUDE.md` (mapa, como lançar versão, `MENOR` sempre sobe)
 - [ ] T032 **(dono)** "Troca no PC do dono (PR 3)" do quickstart, com o Koda fechado
 
 ## Fase 9: Lançamento
