@@ -5,7 +5,7 @@ Pedido do dono: como no Claude, aparecer uma previsão da próxima mensagem e ac
 ## Histórias
 
 1. **Ver a sugestão.** Quando o agente termina, a caixa de mensagem vazia mostra a sugestão.
-2. **Enviar com Tab.** Tab envia a sugestão. Digitar qualquer coisa a ignora.
+2. **Preencher com Tab.** Tab põe a sugestão na caixa, com o cursor no fim, sem enviar. A pessoa ajusta se quiser e envia com Enter. Digitar qualquer coisa ignora a sugestão. (Antes Tab enviava direto; mudado a pedido do dono em 2026-12-25.)
 
 ## Requisitos
 
