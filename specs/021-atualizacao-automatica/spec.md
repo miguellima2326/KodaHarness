@@ -1,6 +1,6 @@
 # 021 · Atualização automática
 
-**Branch**: `021-atualizacao-automatica` · **Status**: rascunho, aguardando o dono
+**Branch**: `021-atualizacao-automatica` · **Status**: aprovada pelo dono (PR #67)
 
 Pedido do dono: o Koda muda muito e toda vez é preciso pegar um build novo à mão. Facilitar as
 atualizações.
