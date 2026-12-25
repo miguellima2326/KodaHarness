@@ -6,11 +6,12 @@
 //! e nunca no ambiente do próprio Koda.
 
 use std::ffi::OsString;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 
 /// Variáveis que o AppImage cria e que não servem para mais ninguém.
-const DO_APPIMAGE: &[&str] = &["APPDIR", "APPIMAGE", "ARGV0", "OWD", "GTK_THEME", "PYTHONDONTWRITEBYTECODE"];
+const DO_APPIMAGE: &[&str] = &["APPDIR", "APPIMAGE", "ARGV0", "OWD", "GTK_THEME", "PYTHONDONTWRITEBYTECODE",
+    "GST_REGISTRY_1_0", "GST_REGISTRY_REUSE_PLUGIN_SCANNER"];
 
 /// O que mudar no ambiente: valor novo, ou `None` para remover.
 type Mudancas = Vec<(OsString, Option<OsString>)>;
@@ -38,21 +39,30 @@ fn calcular(vars: impl Iterator<Item = (OsString, OsString)>, appdir: &Path) -> 
     .collect()
 }
 
-/// Vazio fora do AppImage. Um `APPDIR` herdado de outro programa não conta:
-/// o executável do Koda precisa estar dentro dele.
-fn mudancas() -> Mudancas {
+/// A pasta do AppImage em que o Koda roda, ou `None` fora dele. Um `APPDIR` herdado de outro
+/// programa não conta: o executável do Koda precisa estar dentro dele.
+fn appdir() -> Option<PathBuf> {
     if !cfg!(target_os = "linux") {
-        return Vec::new();
+        return None;
     }
-    let Some(appdir) = std::env::var_os("APPDIR").filter(|d| Path::new(d).is_absolute()) else {
-        return Vec::new();
-    };
-    let appdir = Path::new(&appdir);
-    let dentro = match (std::env::current_exe(), appdir.canonicalize()) {
-        (Ok(exe), Ok(real)) => real != Path::new("/") && exe.starts_with(real),
-        _ => false,
-    };
-    if dentro { calcular(std::env::vars_os(), appdir) } else { Vec::new() }
+    let appdir = PathBuf::from(std::env::var_os("APPDIR")?);
+    let real = appdir.canonicalize().ok()?;
+    let dentro = appdir.is_absolute() && real != Path::new("/") && std::env::current_exe().ok()?.starts_with(real);
+    dentro.then_some(appdir)
+}
+
+fn mudancas() -> Mudancas {
+    appdir().map(|d| calcular(std::env::vars_os(), &d)).unwrap_or_default()
+}
+
+/// Chamar no começo do `run`. O GStreamer do AppImage guarda a lista de plugins num arquivo próprio:
+/// o padrão é o mesmo dos programas do sistema, e cada um refaria a lista do outro.
+#[cfg(target_os = "linux")]
+pub fn preparar_som() {
+    if let (Some(_), Some(cache)) = (appdir(), dirs::cache_dir()) {
+        // SAFETY: roda antes de o app criar qualquer thread.
+        unsafe { std::env::set_var("GST_REGISTRY_1_0", cache.join("dev.miguel.cockpit/gstreamer.bin")) };
+    }
 }
 
 /// `Command::new` com o ambiente do sistema. Usar para todo programa de fora do Koda.
@@ -177,6 +187,8 @@ mod tests {
         assert_eq!(rodar("PYTHONHOME", &format!("{DIR}/usr/")), Some(None));
         assert_eq!(rodar("LD_LIBRARY_PATH", &format!("{DIR}/usr/lib/:{DIR}/lib/:")), Some(None));
         assert_eq!(rodar("APPIMAGE", "/home/eu/Koda.AppImage"), Some(None));
+        assert_eq!(rodar("GST_PLUGIN_PATH_1_0", &format!("{DIR}/usr/lib/gstreamer-1.0")), Some(None));
+        assert_eq!(rodar("GST_REGISTRY_1_0", "/home/eu/.cache/dev.miguel.cockpit/gstreamer.bin"), Some(None));
     }
 
     #[test]
