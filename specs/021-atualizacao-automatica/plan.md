@@ -37,7 +37,7 @@ o executável cresce no máximo 3 MB (medir antes do PR)
 | III. Usa o que já tem | ✅ GitHub Releases, sem servidor nem token. |
 | IV. Identidade visual | ✅ Aviso na barra lateral com os componentes atuais, limão só no botão. |
 | V. Seguro | ✅ Assinatura e versão conferidas; reinício sempre confirmado. |
-| VI. Multiplataforma | ✅ Linux e Windows nos dois canais; macOS só no Estável, depois de testar em um Mac. |
+| VI. Multiplataforma | ✅ Linux e Windows nos dois canais; macOS só no Estável e, até o teste em um Mac, pela página do release. |
 | Fluxo | ✅ A esteira só publica depois do merge do dono; o Estável continua saindo como rascunho. |
 
 Reavaliado depois do desenho: sem violações.
