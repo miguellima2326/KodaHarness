@@ -1,3 +1,4 @@
+import { useEscPorCima } from "../layout";
 import { CelularSettings } from "./Celular";
 import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
@@ -223,6 +224,7 @@ const engineIcon = (e: EngineId) => function EngineIcon({ size = 15 }: { size?: 
 export function SettingsView({ home, onClose, onAgents }: { home: string; onClose: () => void; onAgents?: () => void }) {
   const s = useSettings();
   const [tab, setTab] = useState<Tab>("geral");
+  useEscPorCima(true, onClose);
   const enabled = ENGINE_ORDER.filter((e) => s.engines[e].enabled);
   const tabs: { id: Tab; label: string; icon: typeof Bot }[] = [
     { id: "geral", label: "Geral", icon: SlidersHorizontal },

@@ -108,6 +108,10 @@ export function CompareView({ c, sessoes, home, onAbrir, onAnswer, onSend, onCha
   const nomesRepetidos = c.participantes.filter((p, i, l) => l.findIndex((x) => x.engine === p.engine) !== i).length > 0;
   const titulo = (p: Participante) => nomeP(p) + (nomesRepetidos && c.participantes.filter((x) => x.engine === p.engine).length > 1 ? ` · ${p.model || "padrão"}` : "");
 
+  // Em janela estreita, um agente por vez (specs/022); começa por quem espera a pessoa.
+  const [aba, setAba] = useState<string>();
+  const naAba = c.participantes.find((p) => p.id === aba)?.id ?? c.participantes[Math.max(0, estados.indexOf("esperando"))]?.id;
+
   return (
     <div className="cmp-view">
       <header className="chat-head cmp-head" data-tauri-drag-region>
@@ -124,7 +128,15 @@ export function CompareView({ c, sessoes, home, onAbrir, onAnswer, onSend, onCha
         <button className="icon-btn" title="Fechar comparação (as sessões continuam)" onClick={onFechar}><X size={16} /></button>
       </header>
 
-      <div className="cmp-cols" style={{ gridTemplateColumns: `repeat(${c.participantes.length}, minmax(200px, 1fr))` }}>
+      <div className="cmp-abas" role="tablist" aria-label="Agentes">
+        {c.participantes.map((p, i) => (
+          <button key={p.id} role="tab" aria-selected={p.id === naAba} className={`cmp-aba ${p.id === naAba ? "sel" : ""}`} onClick={() => setAba(p.id)}>
+            <EngineBadge engine={p.engine} size={14} /> <span>{titulo(p)}</span>
+            <span className={`cmp-pill est-${estados[i]}`}>{c.vencedor === p.id && <Trophy size={11} />}{ROTULO_ESTADO[estados[i]]}</span>
+          </button>
+        ))}
+      </div>
+      <div className="cmp-cols">
         {c.participantes.map((p, i) => {
           const s = sessaoDe(p);
           const e: Estado = estados[i];
@@ -135,7 +147,7 @@ export function CompareView({ c, sessoes, home, onAbrir, onAnswer, onSend, onCha
           const fim = e === "terminou" || e === "erro" ? s?.updatedMs ?? Date.now() : Date.now();
           const venceu = c.vencedor === p.id;
           return (
-            <section key={p.id} className={`cmp-col est-${e} ${venceu ? "venceu" : ""}`}>
+            <section key={p.id} className={`cmp-col est-${e} ${venceu ? "venceu" : ""} ${p.id === naAba ? "na-aba" : ""}`}>
               <div className="cmp-col-head">
                 <EngineBadge engine={p.engine} size={18} />
                 <div className="cmp-col-nome">

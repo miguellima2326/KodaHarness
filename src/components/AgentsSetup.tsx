@@ -1,3 +1,4 @@
+import { useEscPorCima } from "../layout";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { X, RefreshCw, Download, LogIn, CheckCircle2, CircleDashed, AlertCircle, ExternalLink, Laptop, Server, Loader2, TerminalSquare } from "lucide-react";
 import { useSettings, updateEngine } from "../settings";
@@ -58,11 +59,7 @@ export function AgentsSetup({ home, onClose }: { home: string; onClose: () => vo
     return () => clearInterval(t);
   }, [acao, verificar]);
 
-  useEffect(() => {
-    const k = (e: KeyboardEvent) => e.key === "Escape" && !acao && onClose();
-    window.addEventListener("keydown", k);
-    return () => window.removeEventListener("keydown", k);
-  }, [onClose, acao]);
+  useEscPorCima(!acao, onClose);
 
   const fecharTerminal = () => {
     if (acao) closeTerminal(acao.id);

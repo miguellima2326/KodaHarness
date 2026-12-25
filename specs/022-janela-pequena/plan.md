@@ -85,6 +85,8 @@ A barra não se recolhe sozinha para dar lugar às alterações: em 960 px, quem
 - **Pedido de permissão**: não fecha nada sozinho. Aparece a contagem no botão da barra e a faixa nas
   alterações.
 - **Comparar**: em área estreita, abas com o estado de cada agente; as colunas escondidas continuam montadas.
+- **Configurações, Extensões e Agentes**: Esc também fecha uma camada por vez; num campo, só sai dele. Em Configurações
+  o Esc passa a funcionar (o botão já prometia).
 - **Specs**: a lista e o documento ficam montados; a tela mostra um deles, com **Voltar**.
 
 ## Ordem de entrega

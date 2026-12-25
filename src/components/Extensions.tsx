@@ -1,3 +1,4 @@
+import { useEscPorCima } from "../layout";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import {
@@ -65,11 +66,7 @@ export function ExtensionsView({ home, onClose }: { home: string; onClose: () =>
   }, [run]);
 
   useEffect(() => { loadPlugins(); loadMarkets(); }, [loadPlugins, loadMarkets]);
-  useEffect(() => {
-    const k = (e: KeyboardEvent) => e.key === "Escape" && onClose();
-    window.addEventListener("keydown", k);
-    return () => window.removeEventListener("keydown", k);
-  }, [onClose]);
+  useEscPorCima(true, onClose);
   useEffect(() => { if (toast) { const t = setTimeout(() => setToast(null), 5000); return () => clearTimeout(t); } }, [toast]);
 
   const act = async (key: string, args: string[], okText: string, reload: () => Promise<void>, cwd?: string) => {

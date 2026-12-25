@@ -1,6 +1,6 @@
 import { abrirFora } from "../abrir";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { X, ListChecks, Plus, Loader2, CheckCircle2, Circle, FileText, ExternalLink, Copy, Play, MessageCircleQuestion, ScanSearch } from "lucide-react";
+import { ArrowLeft, X, ListChecks, Plus, Loader2, CheckCircle2, Circle, FileText, ExternalLink, Copy, Play, MessageCircleQuestion, ScanSearch } from "lucide-react";
 import type { EngineId, Session } from "../types";
 import { ENGINE_ORDER, adapterOf } from "../engines";
 import { EngineBadge } from "./EngineBadge";
@@ -34,6 +34,8 @@ export function SpecsView({ sessoes, home, cwdInicial, onPasso, onAbrir, onInsta
   const [erro, setErro] = useState("");
   const [sel, setSel] = useState<string | null>(null);
   const [doc, setDoc] = useState<Doc>("spec.md");
+  /** Em janela estreita: a lista ou o documento (specs/022). */
+  const [lendo, setLendo] = useState(false);
   const [texto, setTexto] = useState<string | null>(null);
   const [engine, setEngine] = useState<EngineId>((localStorage.getItem("koda.sdd.agente") as EngineId) || "claude");
   const [nova, setNova] = useState(false);
@@ -43,7 +45,7 @@ export function SpecsView({ sessoes, home, cwdInicial, onPasso, onAbrir, onInsta
   const [links, setLinks] = useState(lerLinks);
 
   useEffect(() => {
-    setRaiz(null); setProj(null); setErro("");
+    setRaiz(null); setProj(null); setErro(""); setLendo(false);
     if (!cwd) return;
     localStorage.setItem("koda.sdd.pasta", cwd);
     raizDoCheckout(cwd).then((r) => (r ? setRaiz(r) : setErro("Esta pasta não é um repositório git.")));
@@ -145,13 +147,13 @@ export function SpecsView({ sessoes, home, cwdInicial, onPasso, onAbrir, onInsta
             {aviso && <p className="specs-aviso">{aviso}</p>}
           </div>
         ) : (
-          <div className="specs-body">
+          <div className={`specs-body ${lendo && f ? "lendo" : ""}`}>
             <div className="specs-lista">
               {proj.features.length === 0 && <div className="hint">Nenhuma feature ainda. Comece por <b>Nova feature</b>.</div>}
               {proj.features.map((x) => {
                 const n = x.tarefas.filter((t) => t.feita).length;
                 return (
-                  <button key={x.pasta} className={`spec-item ${sel === x.pasta ? "sel" : ""}`} onClick={() => { setSel(x.pasta); setAviso(""); }}>
+                  <button key={x.pasta} className={`spec-item ${sel === x.pasta ? "sel" : ""}`} onClick={() => { setSel(x.pasta); setAviso(""); setLendo(true); }}>
                     <span className="spec-num">{x.numero}</span>
                     <span className="spec-nome">{x.titulo ?? x.nome}</span>
                     <span className={`spec-etapa e-${x.etapa}`}>{x.etapa === "tarefas" && x.tarefas.length ? `${n} de ${x.tarefas.length}` : ROTULO_ETAPA[x.etapa]}</span>
@@ -163,6 +165,7 @@ export function SpecsView({ sessoes, home, cwdInicial, onPasso, onAbrir, onInsta
 
             {f && (
               <div className="specs-detalhe">
+                <button className="btn sm specs-voltar" onClick={() => setLendo(false)}><ArrowLeft size={13} /> Voltar</button>
                 <div className="specs-topo">
                   <div className="specs-titulo">
                     <h2>{f.titulo ?? f.nome}</h2>
