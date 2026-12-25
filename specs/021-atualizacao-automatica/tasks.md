@@ -25,7 +25,7 @@ Formato: `- [ ] T### [P?] [História?] descrição com caminho`. **(dono)** marc
 - [x] T007 [H2] `.github/workflows/publicar.yml`, etapa `assinar`: ambiente `publicacao`, dependências com `--ignore-scripts`, segredos só no passo de `tauri signer sign --app-version`, sem `verbose`
 - [x] T008 [H2] `.github/workflows/publicar.yml`, etapa `anunciar`: arquivos primeiro e JSON por último; Devel como pré-lançamento mais limpeza; Estável como rascunho com texto de `docs/releases/`; `contents: write` só aqui; anuncia o que passou se uma plataforma falhar (contrato)
 - [x] T009 [H2] `.github/workflows/build.yml`: tirar as tags, a criação de release e o comentário "Repositório privado"; manter PR, `main` e execução manual
-- [ ] T010 [H2] Com T001 pronta e `PUBLICAR` = `sim`: roteiro "Esteira (PR 1)" do quickstart; anotar o tempo até o anúncio e conferir uma assinatura com a chave pública
+- [x] T010 [H2] Com T001 pronta e `PUBLICAR` = `sim`: roteiro "Esteira (PR 1)" do quickstart; anotar o tempo até o anúncio e conferir uma assinatura com a chave pública
 
 ## Fase 3: Base do app (bloqueia as histórias seguintes) · PR 2
 
@@ -71,7 +71,7 @@ Formato: `- [ ] T### [P?] [História?] descrição com caminho`. **(dono)** marc
 
 - [x] T030 `scripts/instalar-linux.sh`: baixar o AppImage do canal (`--canal estavel|devel`, padrão Estável) para arquivo temporário e trocar só no fim; `--compilar` mantém o jeito atual; `--so-icone` e `--remover` continuam iguais; copiar a pasta de dados antes da primeira troca
 - [x] T031 [P] `README.md` (instalação, canais, como cada tipo atualiza) e `CLAUDE.md` (mapa, como lançar versão, `MENOR` sempre sobe)
-- [ ] T032 **(dono)** "Troca no PC do dono (PR 3)" do quickstart, com o Koda fechado
+- [x] T032 **(dono)** "Troca no PC do dono (PR 3)" do quickstart, com o Koda fechado
 
 ## Fase 9: Lançamento
 

@@ -1237,3 +1237,66 @@ button.link { color: var(--accent); text-decoration: underline; padding: 0; font
 .atu-barra span { display: block; height: 100%; background: var(--accent); transition: width .2s; }
 .atu-notas-txt { max-height: 60vh; overflow: auto; }
 .modal:focus { outline: none; }
+
+/* ---------- Janela pequena (specs/022) ---------- */
+/* Quem decide o lugar da barra e das alterações é layout-logic.ts; aqui, só como cada lugar aparece. */
+.sidebar { flex: none; }
+.sidebar:focus { outline: none; }
+.sidebar.fora { display: none; }
+.sidebar.gaveta { position: fixed; inset: 0 auto 0 0; z-index: 60; width: min(290px, 86vw); box-shadow: 12px 0 40px #000a; animation: gaveta .15s ease-out; }
+.fundo-gaveta { position: fixed; inset: 0; z-index: 55; background: #08090b99; animation: fade .15s; }
+@keyframes gaveta { from { transform: translateX(-100%); } }
+
+.main { position: relative; }
+.botao-barra { position: absolute; top: 18px; left: 14px; z-index: 6; }
+.botao-barra-num, .botao-barra-ponto { position: absolute; top: -3px; right: -4px; background: var(--amber); color: var(--on-accent); border: 2px solid var(--bg); border-radius: 10px; }
+.botao-barra-num { min-width: 18px; padding: 0 4px; font-size: 10.5px; font-weight: 700; line-height: 14px; text-align: center; }
+.botao-barra-ponto { width: 11px; height: 11px; top: 0; right: 0; background: var(--accent); }
+.sem-barra .chat-head { padding-left: 54px; }
+.sem-barra .page-nav-title { padding: 6px 10px 14px 44px; }
+.sem-barra .setup-inner { padding-top: 60px; }
+
+/* O nome do projeto aparece inteiro; quem encolhe é a branch. */
+.group-head > svg, .group-head .mach-tag, .group-head .count { flex: none; }
+.group-name { flex: none; max-width: calc(100% - 80px); }
+.branch > svg { flex: none; }
+.branch > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+
+/* Alterações: ao lado, nunca deixam a conversa com menos de 420 px; sem espaço, por cima. */
+.chat-body { position: relative; }
+.changes.lado { width: min(46%, 620px, calc(100% - 420px)); flex: none; }
+.changes.cima { position: absolute; inset: 0; z-index: 20; width: auto; min-width: 0; border-left: 0; }
+.changes.guardado { display: none; }
+.changes-branch { min-width: 0; }
+.changes-branch > svg { flex: none; }
+.changes-branch > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.changes-espera { display: flex; align-items: center; gap: 8px; padding: 8px 14px; font-size: 12.5px; color: var(--amber); border-bottom: 1px solid var(--line); background: #f0c36b0d; }
+.changes-espera span { flex: 1; }
+
+.term-dock { max-height: 50%; }
+
+/* Cabeçalho da conversa em área estreita. */
+.compacto .chat-head { gap: 8px; padding-right: 14px; }
+.compacto .live-pill { width: 8px; height: 8px; padding: 0; background: var(--green); }
+.compacto .messages-inner { padding: 18px 16px 28px; }
+.compacto .composer-wrap { padding: 0 14px 14px; }
+.mais { position: relative; flex: none; }
+.mais-menu { position: absolute; right: 0; top: calc(100% + 6px); z-index: 30; min-width: 210px; padding: 6px; border: 1px solid var(--line-2); border-radius: 12px; background: #1a1b20; box-shadow: 0 16px 40px #000b; }
+.mais-menu button { display: flex; align-items: center; gap: 9px; width: 100%; padding: 8px 10px; border-radius: 7px; font-size: 13px; color: var(--text); text-align: left; white-space: nowrap; }
+.mais-menu button:hover:not(:disabled), .mais-menu button:focus-visible { background: var(--panel-3); outline: none; }
+.mais-menu button:disabled { color: var(--faint); cursor: default; }
+
+/* Caixa de mensagem estreita: os seletores viram ícones; enviar e parar nunca encolhem. */
+.composer-bar { container-type: inline-size; }
+.composer-bar > .icon-btn, .composer-bar > .send, .engine-chip { flex: none; }
+.sel-btn > svg { flex: none; }
+.composer textarea:placeholder-shown { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sel-reserva { display: none; line-height: 0; }
+@container (max-width: 440px) {
+  .engine-chip { padding: 0 6px; }
+  .engine-chip > span:last-child, .sel-btn > span, .sel-btn > .sel-chev { display: none; }
+  .sel-btn { padding: 0 8px; }
+  .sel-reserva { display: block; }
+}
+
+@media (prefers-reduced-motion: reduce) { .sidebar.gaveta, .fundo-gaveta { animation: none; } }

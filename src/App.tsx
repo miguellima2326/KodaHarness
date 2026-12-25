@@ -56,6 +56,12 @@ import { MenuSessao } from "./components/MenuSessao";
 import { linhasDoPainel } from "./painel-logic";
 import { alternarBolha } from "./rodando";
 import { abrirFora } from "./abrir";
+import { BotaoBarra } from "./components/BotaoBarra";
+import { MenuMais, type Acao } from "./components/MenuMais";
+import { fecharGaveta, useArranjo, useEscNasAlteracoes, useFocoDaGaveta, useTeclasDaBarra } from "./layout";
+import { painelAoMudar } from "./layout-logic";
+import { focarCaixa } from "./foco";
+import { ancorar, manterRolagem, medida, type Ancora } from "./rolagem";
 import { iniciarAtualizacao, sessoesMudaram } from "./atualizacao";
 import "./App.css";
 
@@ -714,11 +720,16 @@ export default function App() {
 
   const current = sessions.find((s) => s.localId === selected);
 
+  // Janela pequena (specs/022).
+  const { barra, alteracoes, compacto } = useArranjo();
+  useTeclasDaBarra();
+  useFocoDaGaveta(barra === "gaveta");
+
   return (
     <div className="app">
       <CelularAvisos onAbrir={() => setView("settings")} />
       <Sidebar
-        sessions={sessions} selected={selected} home={home} usos={usos} view={view}
+        sessions={sessions} selected={selected} home={home} usos={usos} view={view} modo={barra}
         onSelect={select} onNew={novaSessao} onNovoProjeto={() => setShowProjeto(true)} onRefresh={() => { refresh(); loadStored(); }}
         onView={(v) => setView(view === v ? "chat" : v)}
         comparacoes={comparacoes} cmpSel={view === "compare" ? cmpSel : null}
@@ -726,7 +737,9 @@ export default function App() {
         onMarca={gravarMarca} onPainel={() => alternarBolha().catch((e) => setCmpAviso({ tone: "error", text: `Não consegui abrir o ícone flutuante: ${e}` }))}
         pedidos={pedidos} onResponder={(p, c) => answer(p.localId, p.requestId, c, "fila")}
       />
-      <main className="main">
+      {barra === "gaveta" && <div className="fundo-gaveta" onClick={fecharGaveta} />}
+      <main className={`main ${barra === "lado" ? "" : "sem-barra"} ${compacto ? "compacto" : ""}`} inert={barra === "gaveta"}>
+        {barra !== "lado" && <BotaoBarra esperando={sessions.filter((s) => s.status === "waiting").length} />}
         {view === "compare" && comparacoes.some((c) => c.id === cmpSel) ? (
           <CompareView
             key={cmpSel!} c={comparacoes.find((c) => c.id === cmpSel)!} sessoes={sessions} home={home}
@@ -748,7 +761,7 @@ export default function App() {
           <ExtensionsView home={home} onClose={() => setView("chat")} />
         ) : current ? (
           <Chat
-            key={current.localId} s={current} home={home} showThinking={settings.showThinking}
+            key={current.localId} s={current} alteracoes={alteracoes} compacto={compacto} home={home} showThinking={settings.showThinking}
             onSend={(t) => send(current.localId, t)}
             onEnviar={(r) => enviarRascunho(current.localId, r)}
             onTirarDaFila={(m) => tirarDaFila(current.localId, m)}
@@ -847,10 +860,13 @@ function usePref(key: string, init: string): [string, (v: string) => void] {
 }
 
 function Chat({
-  s, home, showThinking, onSend, onEnviar, onTirarDaFila, onFila, onMarca, onAnswer, onInterrupt, onStop, onOption, onNotice, onPreparar, onSeguir, onFecharPrep, onCancelarPrep, cmp, onVoltarCmp,
+  s, home, alteracoes, compacto, showThinking, onSend, onEnviar, onTirarDaFila, onFila, onMarca, onAnswer, onInterrupt, onStop, onOption, onNotice, onPreparar, onSeguir, onFecharPrep, onCancelarPrep, cmp, onVoltarCmp,
 }: {
   s: Session;
   home: string;
+  /** Onde cabem as alterações, e se o cabeçalho usa o menu "⋯" (specs/022). */
+  alteracoes: "lado" | "cima";
+  compacto: boolean;
   showThinking: boolean;
   onSend: (t: string) => void;
   onEnviar: (r: Rascunho) => string | void;
@@ -877,6 +893,23 @@ function Chat({
     if (el && stick.current) el.scrollTop = el.scrollHeight;
   }, [s.items, s.streaming, s.thinkBuf, s.fila]);
 
+  // Mudar a largura quebra o texto em outro lugar: o que estava sendo lido continua à vista (specs/022).
+  const ancora = useRef<Ancora | null>(null);
+  const tamanho = useRef("");
+  useEffect(() => {
+    const el = scroller.current!;
+    tamanho.current = medida(el);
+    const ro = new ResizeObserver(() => {
+      const m = medida(el);
+      if (m === tamanho.current) return; // só chegou texto novo
+      tamanho.current = m;
+      manterRolagem(el, stick.current, ancora.current);
+    });
+    ro.observe(el);
+    ro.observe(el.firstElementChild!);
+    return () => ro.disconnect();
+  }, []);
+
   // Selecionar já copia (specs/013, História 6).
   const [copiado, setCopiado] = useState(0);
   useEffect(() => {
@@ -896,6 +929,31 @@ function Chat({
   const [showTerm, setShowTerm] = usePref("koda.showTerm", "0");
   const [showChanges, setShowChanges] = usePref("koda.showChanges", "0");
   const [termH, setTermH] = usePref("koda.termH", "260");
+  // O terminal só pega o teclado depois que a pessoa mexe nele: ao trocar de sessão, digitar vai para a mensagem.
+  const [focoTerm, setFocoTerm] = useState(false);
+  const abrirTerm = () => { esconderCima(); setFocoTerm(true); setShowTerm("1"); };
+  const alternarTerm = () => { if (showTerm === "1" && !cima) setShowTerm("0"); else abrirTerm(); };
+
+  // Alterações ao lado ou por cima. O ajuste é no próprio desenho: o painel nunca desmonta ao mudar de lugar.
+  const [porCima, setPorCima] = useState(false);
+  const [jaPorCima, setJaPorCima] = useState(false);
+  const [lugar, setLugar] = useState(alteracoes);
+  if (lugar !== alteracoes) {
+    const n = painelAoMudar(alteracoes, { ligado: showChanges === "1", porCima });
+    setLugar(alteracoes);
+    setPorCima(n.porCima);
+    setJaPorCima(n.porCima);
+    if (n.ligado !== (showChanges === "1")) setShowChanges(n.ligado ? "1" : "0");
+  }
+  const cima = alteracoes === "cima" && porCima;
+  const verAlteracoes = alteracoes === "cima" ? porCima : showChanges === "1";
+  const esconderCima = () => { if (cima) { setPorCima(false); setTimeout(focarCaixa); } };
+  const alternarAlteracoes = () => {
+    if (alteracoes === "lado") setShowChanges(verAlteracoes ? "0" : "1");
+    else if (cima) esconderCima();
+    else { setPorCima(true); setJaPorCima(true); }
+  };
+  useEscNasAlteracoes(cima, esconderCima);
   const [, bump] = useState(0);
   const tabs = termTabs.get(s.localId) ?? (() => { const t = [`${s.localId}-1`]; termTabs.set(s.localId, t); return t; })();
   const [tabSel, setTabSel] = useState<Record<string, string>>({});
@@ -905,6 +963,7 @@ function Chat({
     const n = `${s.localId}-${Date.now().toString(36)}`;
     termTabs.set(s.localId, [...tabs, n]);
     setTabSel({ ...tabSel, [s.localId]: n });
+    setFocoTerm(true);
   };
   const closeTab = (id: string) => {
     if (id.endsWith("-run")) { rodando.get(s.localId)?.parar(); rodando.delete(s.localId); }
@@ -925,6 +984,7 @@ function Chat({
       const d = (e as CustomEvent<{ localId: string; tab: string }>).detail;
       if (d.localId !== s.localId) return;
       abrirAba.delete(s.localId);
+      setFocoTerm(false);
       setShowTerm("1");
       setTabSel((t) => ({ ...t, [s.localId]: d.tab }));
       bump((x) => x + 1);
@@ -951,7 +1011,7 @@ function Chat({
     if (!cfg?.rodar) return;
     const tab = `${s.localId}-run`;
     if (!tabs.includes(tab)) termTabs.set(s.localId, [...tabs, tab]);
-    setShowTerm("1");
+    abrirTerm();
     setTabSel({ ...tabSel, [s.localId]: tab });
     const info = { porta: 0, urls: [] as string[], parar: () => {} };
     const r = rodarServidor(tab, s.cwd, cfg.rodar, (u) => { info.urls = [...info.urls, u]; bump((x) => x + 1); });
@@ -970,8 +1030,8 @@ function Chat({
 
   useEffect(() => {
     const k = (e: KeyboardEvent) => {
-      if (e.ctrlKey && (e.key === "`" || e.key === "'" || e.code === "Backquote")) { e.preventDefault(); setShowTerm(showTerm === "1" ? "0" : "1"); }
-      if (e.ctrlKey && e.shiftKey && e.key.toLowerCase() === "g") { e.preventDefault(); setShowChanges(showChanges === "1" ? "0" : "1"); }
+      if (e.ctrlKey && (e.key === "`" || e.key === "'" || e.code === "Backquote")) { e.preventDefault(); alternarTerm(); }
+      if (e.ctrlKey && e.shiftKey && e.key.toLowerCase() === "g") { e.preventDefault(); alternarAlteracoes(); }
     };
     window.addEventListener("keydown", k);
     return () => window.removeEventListener("keydown", k);
@@ -979,17 +1039,30 @@ function Chat({
 
   const dragTerm = (e: React.MouseEvent) => {
     e.preventDefault();
-    const startY = e.clientY, startH = +termH;
-    const move = (ev: MouseEvent) => setTermH(String(Math.min(Math.max(startH + startY - ev.clientY, 120), window.innerHeight - 240)));
+    const dock = e.currentTarget.parentElement!;
+    const startY = e.clientY, startH = dock.offsetHeight;
+    // No máximo metade da conversa (o CSS também limita, sem mudar a altura guardada).
+    const move = (ev: MouseEvent) => setTermH(String(Math.max(Math.min(startH + startY - ev.clientY, dock.parentElement!.clientHeight / 2), 120)));
     const up = () => { window.removeEventListener("mousemove", move); window.removeEventListener("mouseup", up); };
     window.addEventListener("mousemove", move);
     window.addEventListener("mouseup", up);
   };
 
+  const preparando = s.prep?.estado === "copiando" || s.prep?.estado === "rodando";
+  const dicaRodar = s.prep?.estado === "rodando" ? "Espere a preparação terminar" : `Rodar ${cfg?.rodar} com uma porta só deste worktree`;
+  const mais: Acao[] = !compacto ? [] : [
+    ...(run?.urls[0] ? [{ nome: "Abrir no navegador", icone: ExternalLink, title: run.urls.join("\n"), agir: () => abrir(run.urls[0]) }] : []),
+    ...(raiz && cfg?.rodar && !run ? [{ nome: "Rodar", icone: Play, title: dicaRodar, desativada: preparando, agir: rodar }] : []),
+    ...(raiz ? [{ nome: "Preparação do projeto", icone: Wrench, agir: () => { esconderCima(); setPrepAberta(true); } }] : []),
+    { nome: showTerm === "1" && !cima ? "Esconder o terminal" : "Terminal", icone: SquareTerminal, title: "Ctrl+'", agir: alternarTerm },
+    { nome: "Nome e cor da sessão", icone: Pencil, agir: () => setEditarSessao(true) },
+    ...(s.live ? [{ nome: "Encerrar processo", icone: Power, agir: onStop }] : []),
+  ];
+
   return (
     <>
       <header className="chat-head" data-tauri-drag-region>
-        {cmp && <button className="btn sm cmp-voltar" title={`Voltar para a comparação: ${cmp.tarefa}`} onClick={() => onVoltarCmp(cmp.id)}><Columns3 size={13} /> Comparação</button>}
+        {cmp && <button className="btn sm cmp-voltar" title={`Voltar para a comparação: ${cmp.tarefa}`} aria-label="Voltar para a comparação" onClick={() => onVoltarCmp(cmp.id)}><Columns3 size={13} />{!compacto && " Comparação"}</button>}
         <KodaFace estado={kodaEstado(s)} size={28} title={KODA_LABEL[kodaEstado(s)]} />
         <div className="chat-title">
           <h1 onDoubleClick={() => setEditarSessao(true)} title="Duplo clique para renomear">
@@ -1002,28 +1075,30 @@ function Chat({
             {s.branch && <><GitBranch size={12} /> <span className="corta" title={s.branch}>{s.branch}</span></>}
           </div>
         </div>
-        <button className="icon-btn" title="Nome e cor da sessão" onClick={() => setEditarSessao(true)}><Pencil size={14} /></button>
+        {!compacto && <button className="icon-btn" title="Nome e cor da sessão" onClick={() => setEditarSessao(true)}><Pencil size={14} /></button>}
         {editarSessao && <MenuSessao s={s} onSalvar={onMarca} onFechar={() => setEditarSessao(false)} />}
         <GastoChip s={s} onSend={onSend} />
-        {s.live && <span className="live-pill">ao vivo</span>}
-        {run?.urls[0] && <button className="btn sm run-url" title={run.urls.join("\n")} onClick={() => abrir(run.urls[0])}><ExternalLink size={13} /> Abrir no navegador</button>}
+        {s.live && <span className="live-pill" title="Processo do agente aberto">{!compacto && "ao vivo"}</span>}
+        {!compacto && run?.urls[0] && <button className="btn sm run-url" title={run.urls.join("\n")} onClick={() => abrir(run.urls[0])}><ExternalLink size={13} /> Abrir no navegador</button>}
         {raiz && cfg?.rodar && (run
           ? <button className="btn sm run-on" title={`Parar ${cfg.rodar} (porta ${run.porta})`} onClick={parar}><Square size={12} /> Parar · {run.porta}</button>
-          : <button className="btn sm" disabled={s.prep?.estado === "copiando" || s.prep?.estado === "rodando"}
-              title={s.prep?.estado === "rodando" ? "Espere a preparação terminar" : `Rodar ${cfg.rodar} com uma porta só deste worktree`} onClick={rodar}><Play size={12} /> Rodar</button>)}
-        {raiz && <button className="icon-btn" title="Preparação do projeto" onClick={() => setPrepAberta(true)}><Wrench size={15} /></button>}
-        <button className={`icon-btn ${showTerm === "1" ? "on" : ""}`} title="Terminal (Ctrl+')" onClick={() => setShowTerm(showTerm === "1" ? "0" : "1")}><SquareTerminal size={16} /></button>
-        <button className={`icon-btn ${showChanges === "1" ? "on" : ""}`} title="Alterações (Ctrl+Shift+G)" onClick={() => setShowChanges(showChanges === "1" ? "0" : "1")}><GitCompareArrows size={16} /></button>
-        {s.live && <button className="icon-btn" title="Encerrar processo" onClick={onStop}><Power size={15} /></button>}
+          : !compacto && <button className="btn sm" disabled={preparando} title={dicaRodar} onClick={rodar}><Play size={12} /> Rodar</button>)}
+        {!compacto && raiz && <button className="icon-btn" title="Preparação do projeto" onClick={() => setPrepAberta(true)}><Wrench size={15} /></button>}
+        {!compacto && <button className={`icon-btn ${showTerm === "1" ? "on" : ""}`} title="Terminal (Ctrl+')" onClick={alternarTerm}><SquareTerminal size={16} /></button>}
+        <button className={`icon-btn ${verAlteracoes ? "on" : ""}`} title="Alterações (Ctrl+Shift+G)" onClick={alternarAlteracoes}><GitCompareArrows size={16} /></button>
+        {!compacto && s.live && <button className="icon-btn" title="Encerrar processo" onClick={onStop}><Power size={15} /></button>}
+        {compacto && <MenuMais acoes={mais} />}
       </header>
 
       <div className="chat-body">
-      <div className="chat-col">
+      <div className="chat-col" inert={cima}>
       <div
         className="messages" data-cwd={s.cwd} ref={scroller} onMouseUp={copiarSelecao}
         onScroll={(e) => {
           const el = e.currentTarget;
+          if (medida(el) !== tamanho.current) return; // rolagem causada pela mudança de tamanho, não pela pessoa
           stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+          ancora.current = ancorar(el) ?? ancora.current;
         }}
       >
         <div className="messages-inner">
@@ -1056,7 +1131,7 @@ function Chat({
       </div>
       {copiado > 0 && <div className="copiado">Copiado</div>}
 
-      {s.prep && <PrepBanner s={s} onVer={() => { setShowTerm("1"); setTabSel({ ...tabSel, [s.localId]: `${s.localId}-prep` }); }}
+      {s.prep && <PrepBanner s={s} onVer={() => { abrirTerm(); setTabSel({ ...tabSel, [s.localId]: `${s.localId}-prep` }); }}
         onCancelar={onCancelarPrep}
         onTentar={() => raiz && cfg && onPreparar(raiz, cfg)} onSeguir={onSeguir} onFechar={onFecharPrep} />}
       {!s.prep && raiz && cfg && s.items.length === 0 && (cfg.preparar || cfg.copiar.length > 0) && (
@@ -1075,7 +1150,7 @@ function Chat({
           <div className="dock-resize" onMouseDown={dragTerm} />
           <div className="term-tabs">
             {tabs.map((t, i) => (
-              <div key={t} className={`term-tab ${t === activeTab ? "sel" : ""}`} onClick={() => setTabSel({ ...tabSel, [s.localId]: t })}>
+              <div key={t} className={`term-tab ${t === activeTab ? "sel" : ""}`} onClick={() => { setFocoTerm(true); setTabSel({ ...tabSel, [s.localId]: t }); }}>
                 {t.endsWith("-prep") ? <><Wrench size={12} /> Preparação</> : t.endsWith("-run") ? <><Play size={12} /> Rodar</> : <><SquareTerminal size={12} /> Terminal {tabs.filter((x) => !/-(prep|run)$/.test(x)).indexOf(t) + 1 || i + 1}</>}
                 <button className="term-x" title="Fechar terminal" onClick={(e) => { e.stopPropagation(); closeTab(t); }}><X size={11} /></button>
               </div>
@@ -1085,20 +1160,27 @@ function Chat({
             <span className="term-cwd"><bdi dir="ltr">{rotuloDaPasta(s.cwd) ? `${rotuloDaPasta(s.cwd)}: ` : ""}{pastaParaExibir(s.cwd, home)}</bdi></span>
             <button className="icon-btn sm" title="Esconder" onClick={() => setShowTerm("0")}><X size={13} /></button>
           </div>
-          <TerminalPane key={activeTab} id={activeTab} cwd={s.cwd} focus />
+          <TerminalPane key={activeTab} id={activeTab} cwd={s.cwd} focus={focoTerm} />
         </div>
       )}
       </div>
-      {showChanges === "1" && (
+      {(verAlteracoes || (alteracoes === "cima" && jaPorCima)) && (
         <ChangesPanel
+          modo={!verAlteracoes ? "guardado" : alteracoes}
+          onVerPedido={cima && s.status === "waiting" ? () => {
+            esconderCima();
+            setTimeout(() => scroller.current?.querySelector("[data-atalho]")?.scrollIntoView({ block: "center" }));
+          } : undefined}
           cwd={s.cwd} title={s.title} issue={s.issue} refreshKey={`${s.status}-${s.items.length}`} busy={s.status === "running"}
-          onSendReview={onSend} onClose={() => setShowChanges("0")}
+          onSendReview={(t) => { esconderCima(); onSend(t); }} onClose={alternarAlteracoes}
           onWorktreeRemoved={(msg) => {
             if (s.live) onStop();
             for (const t of termTabs.get(s.localId) ?? []) closeTerminal(t);
             termTabs.delete(s.localId);
             setShowTerm("0");
             setShowChanges("0");
+            setPorCima(false);
+            setJaPorCima(false);
             onNotice(msg, "info");
           }}
         />

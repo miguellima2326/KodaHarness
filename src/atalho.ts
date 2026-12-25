@@ -18,7 +18,7 @@ export function useAtalhoDoCartao(ativo: boolean, agir: (t: number | "enter", no
     if (!ativo) return;
     const k = (e: KeyboardEvent) => {
       const el = ref.current;
-      if (!el || document.querySelector(".overlay")) return;
+      if (!el || el.closest("[inert]") || document.querySelector(".overlay")) return;
       if (document.querySelector(".messages [data-atalho]") !== el) return;
       const alvo = e.target as HTMLElement | null;
       const t = teclaDoCartao(e, ondeFoi(alvo), Date.now() - nasceu.current);

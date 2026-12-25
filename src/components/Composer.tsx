@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ArrowUp, Square, Slash, Paperclip, X, FileText, Folder, ClipboardList } from "lucide-react";
+import { ArrowUp, Square, Slash, Paperclip, X, FileText, Folder, ClipboardList, Sparkles, Hand } from "lucide-react";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { open } from "@tauri-apps/plugin-dialog";
 import type { Session, SlashCommand } from "../types";
@@ -137,6 +137,16 @@ export function Composer({
     el.style.height = "auto";
     el.style.height = Math.min(el.scrollHeight, 260) + "px";
   };
+  // Outra largura quebra o rascunho em outro número de linhas (specs/022).
+  useEffect(() => {
+    let largura = ta.current!.offsetWidth;
+    const ro = new ResizeObserver(() => {
+      const w = ta.current?.offsetWidth ?? 0;
+      if (w && w !== largura) { largura = w; resize(); }
+    });
+    ro.observe(ta.current!);
+    return () => ro.disconnect();
+  }, []);
 
   const sugestao = sugestaoVisivel(s, vazio(r));
 
@@ -238,9 +248,9 @@ export function Composer({
           }}
         />
         <div className="composer-bar">
-          <span className="engine-chip"><EngineBadge engine={s.engine} /> {adapter.label}</span>
-          <Select title="Modelo" value={s.model} options={modelOptions(s)} onChange={(v) => onOption("model", v)} />
-          <Select title="Permissões" value={s.permissionMode} options={modeOptions(s)} onChange={(v) => onOption("permissionMode", v)} />
+          <span className="engine-chip" title={adapter.label}><EngineBadge engine={s.engine} /> <span>{adapter.label}</span></span>
+          <Select title="Modelo" icone={Sparkles} value={s.model} options={modelOptions(s)} onChange={(v) => onOption("model", v)} />
+          <Select title="Permissões" icone={Hand} value={s.permissionMode} options={modeOptions(s)} onChange={(v) => onOption("permissionMode", v)} />
           <button className="icon-btn" title="Comandos" onClick={() => { setText("/"); setDismissed(false); ta.current?.focus(); }}>
             <Slash size={14} />
           </button>
