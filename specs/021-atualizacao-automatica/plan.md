@@ -13,8 +13,8 @@ AppImage. Motivos e alternativas em [research.md](./research.md).
 
 **Linguagem/versão**: Rust 2024 (Tauri 2.13) e TypeScript (React 19)
 
-**Dependências novas**: `tauri-plugin-updater` 2.14 (só Rust, sem o recurso `zip`) e `open` 5 (já vem com o
-plugin de links). Nenhuma no `package.json`.
+**Dependências novas**: `tauri-plugin-updater` 2.14 (só Rust, sem o recurso `zip`) e `open` 5 (já vinha com o
+plugin de links, que saiu). `tokio` e `libc` viram dependências diretas. Nenhuma nova no `package.json`.
 
 **Armazenamento**: canal e verificação automática nas configurações do app (`localStorage`); arquivo baixado
 na pasta de cache do app

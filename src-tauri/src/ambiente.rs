@@ -58,13 +58,31 @@ fn mudancas() -> Mudancas {
 /// `Command::new` com o ambiente do sistema. Usar para todo programa de fora do Koda.
 pub fn comando(programa: impl AsRef<std::ffi::OsStr>) -> Command {
     let mut c = Command::new(programa);
-    for (k, v) in mudancas() {
+    limpar(&mut c);
+    c
+}
+
+fn limpar(c: &mut Command) {
+    let m = mudancas();
+    #[cfg(target_os = "linux")]
+    if !m.is_empty() {
+        use std::os::unix::process::CommandExt;
+        // O AppImage fica montado enquanto alguém tiver o arquivo de controle dele aberto. Um
+        // programa que sobrevive ao Koda (navegador, a versão nova depois de atualizar) o seguraria.
+        // SAFETY: só uma chamada de sistema entre o fork e o exec; se falhar, segue como antes.
+        unsafe {
+            c.pre_exec(|| {
+                libc::syscall(libc::SYS_close_range, 3u32, u32::MAX, libc::CLOSE_RANGE_CLOEXEC);
+                Ok(())
+            });
+        }
+    }
+    for (k, v) in m {
         match v {
             Some(v) => c.env(k, v),
             None => c.env_remove(k),
         };
     }
-    c
 }
 
 /// O mesmo para o terminal embutido.
@@ -77,9 +95,68 @@ pub fn limpar_pty(c: &mut portable_pty::CommandBuilder) {
     }
 }
 
+/// O que o Koda aceita abrir fora dele: links e arquivos `.md` da pasta pessoal, sem passar por
+/// pastas ocultas.
+fn pode_abrir(alvo: &str, home: &Path) -> bool {
+    let minusculo = alvo.to_ascii_lowercase();
+    if ["http://", "https://", "mailto:", "tel:"].iter().any(|p| minusculo.starts_with(p)) {
+        return !alvo.chars().any(char::is_control);
+    }
+    let (Ok(p), Ok(home)) = (Path::new(alvo).canonicalize(), home.canonicalize()) else {
+        return false;
+    };
+    let Ok(dentro) = p.strip_prefix(&home) else {
+        return false;
+    };
+    p.is_file()
+        && p.extension().is_some_and(|e| e.eq_ignore_ascii_case("md"))
+        && !dentro.components().any(|c| c.as_os_str().to_string_lossy().starts_with('.'))
+}
+
+/// Abre no programa padrão do sistema, sem as variáveis do AppImage.
+#[tauri::command]
+pub async fn abrir_fora(alvo: String) -> Result<(), String> {
+    if !pode_abrir(&alvo, &dirs::home_dir().unwrap_or_default()) {
+        return Err("o Koda não abre este endereço".into());
+    }
+    #[cfg(target_os = "linux")]
+    {
+        use std::process::Stdio;
+        for mut c in open::commands(&alvo) {
+            limpar(&mut c);
+            c.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+            if let Ok(mut filho) = c.spawn() {
+                // O `xdg-open` pode esperar o programa fechar.
+                std::thread::spawn(move || filho.wait());
+                return Ok(());
+            }
+        }
+        Err("não encontrei um programa para abrir".into())
+    }
+    #[cfg(not(target_os = "linux"))]
+    open::that_detached(&alvo).map_err(|e| e.to_string())
+}
+
 #[cfg(all(test, target_os = "linux"))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn abre_so_links_e_md_da_pasta_pessoal() {
+        let home = std::env::temp_dir().join(format!("koda-abrir-{}", std::process::id()));
+        std::fs::create_dir_all(home.join("p/.oculta")).unwrap();
+        for f in ["p/spec.md", "p/roda.sh", "p/.oculta/a.md"] {
+            std::fs::write(home.join(f), "x").unwrap();
+        }
+        std::os::unix::fs::symlink("/etc/hostname", home.join("p/fora.md")).unwrap();
+        let arq = |f: &str| pode_abrir(home.join(f).to_str().unwrap(), &home);
+        assert!(pode_abrir("https://github.com/x", &home) && pode_abrir("MAILTO:a@b.c", &home));
+        assert!(!pode_abrir("file:///etc/passwd", &home) && !pode_abrir("javascript:1", &home) && !pode_abrir("-x", &home));
+        assert!(arq("p/spec.md"));
+        assert!(!arq("p/roda.sh") && !arq("p/.oculta/a.md") && !arq("p/fora.md") && !arq("p/nada.md"));
+        assert!(!pode_abrir("/etc/hostname", &home));
+        std::fs::remove_dir_all(home).unwrap();
+    }
 
     const DIR: &str = "/tmp/.mount_Koda_x";
 

@@ -55,6 +55,8 @@ import { lerMarcas, marcaDe, marcar, type Marca, type Marcas } from "./sessoes-l
 import { MenuSessao } from "./components/MenuSessao";
 import { linhasDoPainel } from "./painel-logic";
 import { alternarBolha } from "./rodando";
+import { abrirFora } from "./abrir";
+import { iniciarAtualizacao, sessoesMudaram } from "./atualizacao";
 import "./App.css";
 
 type View = "chat" | "settings" | "extensions" | "setup" | "compare" | "uso" | "specs";
@@ -633,6 +635,10 @@ export default function App() {
   // Número de sessões esperando a pessoa: ícone da barra de tarefas e título (specs/004, FR-011).
   useEffect(() => { mostrarNumero(pendencias(sessions)); }, [sessions]);
 
+  // Atualização do Koda (specs/021): procura sozinha e só reinicia com os agentes parados.
+  useEffect(() => iniciarAtualizacao(), []);
+  useEffect(() => { sessoesMudaram(sessions); }, [sessions]);
+
   // Clique no aviso: abre a sessão (FR-006).
   useEffect(() => ouvirCliques((id) => {
     if (id.startsWith("cmp:")) { setCmpSel(id.slice(4)); setView("compare"); return; }
@@ -960,7 +966,7 @@ function Chat({
     invoke("pty_write", { id: `${s.localId}-run`, data: "\x03" }).catch(() => {});
     bump((x) => x + 1);
   };
-  const abrir = (url: string) => import("@tauri-apps/plugin-opener").then((m) => m.openUrl(url)).catch(() => window.open(url, "_blank"));
+  const abrir = (url: string) => { abrirFora(url).catch(() => {}); };
 
   useEffect(() => {
     const k = (e: KeyboardEvent) => {

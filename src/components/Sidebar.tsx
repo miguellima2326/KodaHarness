@@ -5,6 +5,7 @@ import { ChevronDown, FolderOpen, Plus, RefreshCw, Search, GitBranch, Settings, 
 import type { EngineId, Session } from "../types";
 import type { Uso } from "../usage-logic";
 import { UsagePanel } from "./UsagePanel";
+import { AvisoAtualizacao } from "./Atualizacao";
 import { adapterOf, ENGINE_ORDER } from "../engines";
 import { updateSettings, useSettings } from "../settings";
 import { alternar, grupoAberto, organizar, projetoDaSelecionada } from "../sidebar-logic";
@@ -222,6 +223,7 @@ export function Sidebar({
         )}
       </div>
 
+      <AvisoAtualizacao />
       <div className="side-foot">
         <UsagePanel engine={engineUso} uso={usos[engineUso]} onGastos={() => onView("uso")} />
         <div className="foot-btns">
