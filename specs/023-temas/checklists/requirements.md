@@ -9,4 +9,4 @@
 - [x] Critérios de sucesso mensuráveis
 - [x] Escopo, dependências e premissas definidos
 - [x] Sem detalhes de implementação
-- [ ] Pontos a confirmar respondidos pelo dono
+- [x] Pontos a confirmar respondidos pelo dono
