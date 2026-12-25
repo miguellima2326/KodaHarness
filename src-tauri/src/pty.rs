@@ -66,6 +66,7 @@ pub fn pty_open(
         c.cwd(&cwd);
         c
     };
+    crate::ambiente::limpar_pty(&mut cmd);
     cmd.env("TERM", "xterm-256color");
     cmd.env("COLORTERM", "truecolor");
     for k in ["CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT", "CLAUDE_CODE_SESSION_ID"] {

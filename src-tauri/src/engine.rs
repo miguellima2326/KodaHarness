@@ -7,7 +7,7 @@ use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Write};
 use std::path::PathBuf;
-use std::process::{Child, ChildStdin, Command, Stdio};
+use std::process::{Child, ChildStdin, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use tauri::{AppHandle, Emitter, State};
@@ -93,7 +93,7 @@ fn kill_tree(child: &mut Child) {
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
-        let _ = Command::new("taskkill")
+        let _ = std::process::Command::new("taskkill")
             .args(["/PID", &child.id().to_string(), "/T", "/F"])
             .stdin(Stdio::null())
             .stdout(Stdio::null())
@@ -146,7 +146,7 @@ pub async fn run_capture(
     }
     let bin = resolve_program(&program).ok_or(format!("`{program}` não encontrado"))?;
     tauri::async_runtime::spawn_blocking(move || {
-        let mut cmd = Command::new(bin);
+        let mut cmd = crate::ambiente::comando(bin);
         cmd.args(args).stdin(Stdio::null());
         if let Some(d) = cwd.filter(|d| !d.is_empty()) {
             cmd.current_dir(d);
@@ -187,7 +187,7 @@ pub fn start_process(app: AppHandle, engines: State<Engines>, opts: StartOpts) -
     } else {
         let bin = resolve_program(&opts.program)
             .ok_or_else(|| format!("não encontrei o executável `{}`. Ajuste o caminho nas Configurações.", opts.program))?;
-        let mut c = Command::new(bin);
+        let mut c = crate::ambiente::comando(bin);
         c.args(&opts.args).current_dir(&opts.cwd);
         c
     };

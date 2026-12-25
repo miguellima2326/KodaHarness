@@ -118,7 +118,7 @@ pub fn ssh_argv(target: &str, tty: bool, script: &str) -> Result<(PathBuf, Vec<S
 
 pub fn ssh_command(target: &str, script: &str) -> Result<Command, String> {
     let (bin, argv) = ssh_argv(target, false, script)?;
-    let mut c = Command::new(bin);
+    let mut c = crate::ambiente::comando(bin);
     c.args(argv);
     #[cfg(windows)]
     {
@@ -205,7 +205,7 @@ pub async fn remote_host_keys(target: String) -> Result<HostKeys, String> {
     tauri::async_runtime::spawn_blocking(move || {
         let (host, port) = split_target(&target)?;
         // Resolve apelidos do ~/.ssh/config para o nome/porta reais.
-        let mut g = Command::new(ssh_bin()?);
+        let mut g = crate::ambiente::comando(ssh_bin()?);
         g.arg("-G");
         if let Some(p) = &port {
             g.args(["-p", p]);
@@ -217,7 +217,7 @@ pub async fn remote_host_keys(target: String) -> Result<HostKeys, String> {
         let real_port = get("port").unwrap_or_else(|| "22".into());
 
         let scan = resolve_program("ssh-keyscan").ok_or("não encontrei o `ssh-keyscan`")?;
-        let mut k = Command::new(scan);
+        let mut k = crate::ambiente::comando(scan);
         k.args(["-T", "5", "-p", &real_port, "--", &real]);
         let (_, out, _) = output_timeout(k, None, 15)?;
         let lines: Vec<String> = out.lines().filter(|l| !l.starts_with('#') && valid_key_line(l)).map(str::to_string).collect();
@@ -225,7 +225,7 @@ pub async fn remote_host_keys(target: String) -> Result<HostKeys, String> {
             return Err("a máquina não apresentou chaves (não respondeu?)".into());
         }
         let kg = resolve_program("ssh-keygen").ok_or("não encontrei o `ssh-keygen`")?;
-        let mut f = Command::new(kg);
+        let mut f = crate::ambiente::comando(kg);
         f.args(["-l", "-f", "-"]);
         let (_, fp, _) = output_timeout(f, Some(lines.join("\n") + "\n"), 10)?;
         let fingerprints = fp.lines().map(str::to_string).filter(|l| l.contains("SHA256:")).collect();
