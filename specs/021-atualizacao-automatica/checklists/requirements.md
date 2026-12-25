@@ -9,8 +9,9 @@
 - [x] Critérios de sucesso mensuráveis
 - [x] Escopo, dependências e premissas definidos
 - [ ] Sem detalhes de implementação
-- [ ] Pontos a confirmar respondidos pelo dono
-- [ ] Teste do AppImage feito no PC do dono
+- [x] Pontos a confirmar respondidos pelo dono
+- [x] Teste do AppImage feito no PC do dono (abertura e ambiente)
+- [ ] Conferência à mão do AppImage, depois da FR-015
 
 A spec cita GitHub Releases, formatos de instalador e `instalar-linux.sh` de propósito: são restrições do
 projeto e mudam o que cada pessoa vê ao atualizar.

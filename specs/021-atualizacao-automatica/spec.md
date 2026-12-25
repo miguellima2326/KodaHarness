@@ -97,6 +97,29 @@ do Error 71 (PR #66):
 **Falhou**: a esteira publica também o binário, assinado, e o Koda troca o arquivo em `~/.local/bin`,
 guardando o anterior até o novo abrir.
 
+### Resultado (2026-12-25): passa, com uma correção obrigatória
+
+AppImage da v0.2.2 (esteira) no Arch, KDE Wayland, NVIDIA 615.71.09, com dados separados:
+
+| Item | Resultado |
+|---|---|
+| Abrir e desenhar a janela | ok, com e sem `__NV_DISABLE_EXPLICIT_SYNC` |
+| Identificação da janela (`koda`) e ícone na barra de título | ok |
+| Tempo até a janela aparecer (3 vezes) | cerca de 510 ms; binário atual, 260 ms |
+| Memória na tela inicial (PSS) | cerca de 285 MB; binário atual, 390 MB (versões diferentes do Koda) |
+| Tamanho | 82 MB; binário atual, 9 MB |
+| Ferramentas com as variáveis do AppImage | **falha**: `python3`, `node`, `pnpm`, `curl` e `git` por https não rodam |
+| As mesmas ferramentas com as variáveis limpas | ok |
+
+Causa: o AppImage define `LD_LIBRARY_PATH`, `PYTHONHOME` e outras, e o Koda as repassa aos processos que
+abre. O teste rodou as ferramentas com uma cópia do ambiente do app, não por uma conversa.
+
+- **FR-015** No AppImage, todo processo aberto pelo Koda (agentes, terminal, comandos curtos, links) recebe
+  o ambiente sem as variáveis e os caminhos que o AppImage acrescentou.
+
+Falta conferir à mão, com a FR-015 pronta: conversa, terminal, avisos com botões, ícone flutuante, menu e
+barra do Plasma.
+
 ## Como saber que deu certo
 - Do aviso à versão nova aberta: 1 clique (mais a confirmação, se havia agente trabalhando) e menos de
   1 minuto, sem contar o download.
@@ -113,11 +136,9 @@ guardando o anterior até o novo abrir.
 - Fora desta versão: atualizar só a interface, voltar versão pelo app, atualizar o Koda em outra máquina,
   atualizar os agentes, lojas e AUR.
 
-## Pontos a confirmar
-
-A spec já segue a proposta de cada um:
+## Decidido com o dono (2026-12-25)
 
 1. **Reinício**: sempre com confirmação, mesmo quando a atualização esperou os agentes.
 2. **macOS no canal Devel**: fica de fora, para a esteira não demorar mais.
-3. **Repositório público**: `build.yml` ainda diz "Repositório privado", mas ele está aberto. Confirmar que
-   é intencional.
+3. **Repositório público**: é intencional. O comentário "Repositório privado" do `build.yml` está
+   desatualizado e será corrigido na implementação.
