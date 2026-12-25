@@ -1,3 +1,4 @@
+import { abrirFora } from "../abrir";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { X, ListChecks, Plus, Loader2, CheckCircle2, Circle, FileText, ExternalLink, Copy, Play, MessageCircleQuestion, ScanSearch } from "lucide-react";
 import type { EngineId, Session } from "../types";
@@ -205,7 +206,7 @@ export function SpecsView({ sessoes, home, cwdInicial, onPasso, onAbrir, onInsta
                       </button>
                     );
                   })}
-                  {raiz && <button className="link specs-abrir" onClick={() => { const r = remoteDe(raiz); if (!r.remote) import("@tauri-apps/plugin-opener").then((m) => m.openPath(`${r.path}/specs/${f.pasta}/${doc}`)).catch(() => {}); }} title="Abrir no editor">Abrir arquivo <ExternalLink size={11} /></button>}
+                  {raiz && <button className="link specs-abrir" onClick={() => { const r = remoteDe(raiz); if (!r.remote) abrirFora(`${r.path}/specs/${f.pasta}/${doc}`).catch(() => {}); }} title="Abrir no editor">Abrir arquivo <ExternalLink size={11} /></button>}
                 </div>
 
                 <div className="specs-doc">

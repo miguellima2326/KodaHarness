@@ -11,6 +11,8 @@ import { MachinesSection } from "./Machines";
 import { Select } from "./Select";
 import { PREFS_PADRAO, type PrefsAviso } from "../notify-logic";
 import { testarAviso } from "../notify";
+import { procurar, trocarCanal, ultimaVerificacao, useAtualizacao } from "../atualizacao";
+import { textoDaVerificacao, type Canal } from "../atualizacao-logic";
 
 type Tab = "geral" | "agentes" | "maquinas" | "aparencia" | "celular";
 
@@ -91,6 +93,38 @@ function Row({ title, hint, children }: { title: string; hint?: string; children
       <div className="set-row-txt"><div className="set-row-title">{title}</div>{hint && <div className="set-row-hint">{hint}</div>}</div>
       <div className="set-row-ctl">{children}</div>
     </div>
+  );
+}
+
+/** Versão, canal e verificação do próprio Koda (specs/021, Histórias 2 e 4). */
+function AtualizacaoPrefs() {
+  const s = useSettings();
+  const e = useAtualizacao();
+  const canal = s.atualizacao?.canal ?? "estavel";
+  const presa = e.fase === "instalando" || e.fase === "procurando";
+  const sem = e.info?.modo === "nao";
+  return (
+    <>
+      <Row title={`Versão ${e.info?.versao ?? "…"}`} hint={textoDaVerificacao(e, ultimaVerificacao())}>
+        <button className="btn sm" disabled={presa || sem || !e.info} onClick={() => procurar(true)}>
+          <RefreshCw size={12} className={e.fase === "procurando" ? "spin" : ""} /> Procurar atualização
+        </button>
+      </Row>
+      {!sem && (
+        <>
+          <Row title="Canal de atualização" hint={canal === "devel" && e.info?.tipo === "app"
+            ? "No macOS só saem versões estáveis: neste canal não há o que baixar."
+            : "Estável recebe só os lançamentos. Devel recebe cada mudança assim que entra, e pode ter defeitos."}>
+            <Select down value={canal} onChange={(v) => trocarCanal(v as Canal)} options={[
+              { id: "estavel", label: "Estável" }, { id: "devel", label: "Devel" },
+            ]} />
+          </Row>
+          <Row title="Procurar sozinho" hint="Ao abrir e a cada 4 horas. Nada é instalado sem você clicar.">
+            <Toggle on={s.atualizacao?.automatica !== false} onChange={(v) => updateSettings((x) => ({ ...x, atualizacao: { ...(x.atualizacao ?? {}), automatica: v } }))} />
+          </Row>
+        </>
+      )}
+    </>
   );
 }
 
@@ -238,6 +272,7 @@ export function SettingsView({ home, onClose, onAgents }: { home: string; onClos
               <Row title="Mostrar raciocínio" hint="Exibe os blocos de raciocínio (recolhidos) na conversa.">
                 <Toggle on={s.showThinking} onChange={(v) => updateSettings((x) => ({ ...x, showThinking: v }))} />
               </Row>
+              <AtualizacaoPrefs />
             </>
           )}
           {tab === "agentes" && (

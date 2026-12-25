@@ -3,6 +3,7 @@ import type { EngineId } from "./types";
 import type { PrefsAviso } from "./notify-logic";
 import type { Preparacao } from "./worktree-logic";
 import type { Maquina } from "./remote";
+import type { Canal } from "./atualizacao-logic";
 
 export interface EngineSettings {
   enabled: boolean;
@@ -27,6 +28,8 @@ export interface Settings {
   showThinking: boolean;
   /** Selecionar texto na conversa já copia (specs/013). Ausente = ligado. */
   copiarAoSelecionar?: boolean;
+  /** Atualização do Koda (specs/021). Ausente = canal Estável, procurando sozinho. */
+  atualizacao?: { canal?: Canal; automatica?: boolean };
   accent: Accent;
   engines: Record<EngineId, EngineSettings>;
   machines: Maquina[];

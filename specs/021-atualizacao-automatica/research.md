@@ -67,8 +67,8 @@ execuções da esteira deste repositório.
   informação: qualquer terminal aberto conta.
 
 ## 10. Links no AppImage
-- **Decisão**: comando próprio com `open::commands`, limpando o ambiente, e o clique automático do plugin
-  desligado. Aceita só `http`, `https`, `mailto`, `tel` e `.md` dentro da pasta pessoal, como hoje.
+- **Decisão**: comando próprio com `open::commands`, limpando o ambiente, e o plugin de links
+  removido. Aceita só `http`, `https`, `mailto`, `tel` e `.md` dentro da pasta pessoal, como hoje.
 - **Motivo**: o pacote `open` avisa no próprio código que não limpa o ambiente do AppImage.
 
 ## 11. Arch

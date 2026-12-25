@@ -3,6 +3,7 @@
  * Comandos e falhas tratadas: specs/001-github-no-koda/contracts/comandos-gh.md
  * Nunca faz merge, nunca força push, nunca adiciona atribuição em commits.
  */
+import { abrirFora } from "./abrir";
 import { invoke } from "@tauri-apps/api/core";
 import { git } from "./git";
 import { remoteDe } from "./remote";
@@ -145,7 +146,7 @@ export async function logDaFalha(cwd: string, v: Verificacao): Promise<FalhaDaEs
 
 /** Abre um link no navegador padrão. */
 export function abrirNoNavegador(url: string) {
-  import("@tauri-apps/plugin-opener").then((m) => m.openUrl(url)).catch(() => window.open(url, "_blank"));
+  abrirFora(url).catch(() => {});
 }
 
 /* ---------------- issues (specs/009) ---------------- */

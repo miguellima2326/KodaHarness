@@ -10,16 +10,7 @@
   "permissions": [
     "core:default",
     "core:window:allow-start-dragging",
-    "opener:default",
     "dialog:default",
-    "notification:default",
-    {
-      "identifier": "opener:allow-open-path",
-      "allow": [
-        {
-          "path": "$HOME/**/*.md"
-        }
-      ]
-    }
+    "notification:default"
   ]
 }

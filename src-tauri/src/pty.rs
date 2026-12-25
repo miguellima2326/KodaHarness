@@ -15,6 +15,22 @@ struct Term {
     master: Box<dyn MasterPty + Send>,
     writer: Box<dyn Write + Send>,
     child: Box<dyn portable_pty::Child + Send + Sync>,
+    remoto: bool,
+}
+
+impl Term {
+    /// Tem comando rodando? O shell põe cada comando em um grupo próprio, em primeiro plano.
+    /// No Windows e por ssh não dá para saber: conta como ocupado.
+    fn ocupado(&self) -> bool {
+        #[cfg(unix)]
+        if !self.remoto {
+            return match (self.master.process_group_leader(), self.child.process_id()) {
+                (Some(frente), Some(shell)) => frente as u32 != shell,
+                _ => false,
+            };
+        }
+        true
+    }
 }
 
 #[derive(Default, Clone)]
@@ -93,7 +109,7 @@ pub fn pty_open(
             let _ = app.emit("pty-exit", id);
         });
     }
-    terms.0.lock().unwrap().insert(id, Term { master: pair.master, writer, child });
+    terms.0.lock().unwrap().insert(id, Term { master: pair.master, writer, child, remoto: remote.is_some() });
     Ok(())
 }
 
@@ -124,6 +140,12 @@ pub fn pty_close(terms: State<Terms>, id: String) -> Result<(), String> {
     Ok(())
 }
 
+/// Quantos terminais perderiam um comando se o Koda fechasse agora (specs/021).
+#[tauri::command]
+pub fn terminais_ocupados(terms: State<Terms>) -> usize {
+    terms.0.lock().unwrap().values().filter(|t| t.ocupado()).count()
+}
+
 pub fn kill_all(terms: &Terms) {
     for (_, mut t) in terms.0.lock().unwrap().drain() {
         let _ = t.child.kill();
@@ -133,6 +155,31 @@ pub fn kill_all(terms: &Terms) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    #[cfg(unix)]
+    fn sabe_se_ha_comando_rodando() {
+        let pair = native_pty_system().openpty(PtySize { rows: 24, cols: 80, pixel_width: 0, pixel_height: 0 }).unwrap();
+        let mut c = CommandBuilder::new("/bin/bash");
+        c.args(["--norc", "-i"]);
+        let child = pair.slave.spawn_command(c).unwrap();
+        drop(pair.slave);
+        // Sem alguém lendo, o shell trava ao escrever.
+        let mut r = pair.master.try_clone_reader().unwrap();
+        std::thread::spawn(move || { let mut b = [0u8; 1024]; while matches!(r.read(&mut b), Ok(n) if n > 0) {} });
+        let writer = pair.master.take_writer().unwrap();
+        let mut t = Term { master: pair.master, writer, child, remoto: false };
+        let espera = |t: &Term, quer: bool| (0..100).any(|_| { std::thread::sleep(std::time::Duration::from_millis(50)); t.ocupado() == quer });
+        std::thread::sleep(std::time::Duration::from_millis(500));
+        assert!(espera(&t, false), "shell parado não é ocupado");
+        t.writer.write_all(b"sleep 30\r").unwrap();
+        assert!(espera(&t, true), "sleep rodando é ocupado");
+        t.writer.write_all(b"\x03").unwrap();
+        assert!(espera(&t, false), "depois do Ctrl+C volta a livre");
+        t.remoto = true;
+        assert!(t.ocupado(), "remoto conta como ocupado");
+        let _ = t.child.kill();
+    }
     #[test]
     fn shell_roda_comando() {
         let pair = native_pty_system().openpty(PtySize { rows: 24, cols: 80, pixel_width: 0, pixel_height: 0 }).unwrap();

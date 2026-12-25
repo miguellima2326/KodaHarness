@@ -4,6 +4,7 @@ mod engine;
 mod files;
 #[cfg(target_os = "linux")]
 mod grafico;
+mod atualizacao;
 mod attention;
 mod aviso_botoes;
 mod celular;
@@ -27,10 +28,15 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_dialog::init())
-        .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(engine::Engines::default())
         .manage(pty::Terms::default())
         .manage(celular::Celular::default())
+        .manage(atualizacao::Atualizacao::default())
+        .setup(|app| {
+            atualizacao::limpar_cache(app.handle());
+            Ok(())
+        })
         .invoke_handler(tauri::generate_handler![
             home_dir,
             history::list_sessions,
@@ -47,6 +53,13 @@ pub fn run() {
             pty::pty_write,
             pty::pty_resize,
             pty::pty_close,
+            pty::terminais_ocupados,
+            ambiente::abrir_fora,
+            atualizacao::atualizacao_info,
+            atualizacao::atualizacao_procurar,
+            atualizacao::atualizacao_baixar,
+            atualizacao::atualizacao_cancelar,
+            atualizacao::atualizacao_instalar,
             remote::remote_probe,
             remote::remote_host_keys,
             remote::trust_host_keys,
@@ -87,6 +100,7 @@ pub fn run() {
             if let RunEvent::Exit = event {
                 engine::kill_all(&app.state::<engine::Engines>());
                 pty::kill_all(&app.state::<pty::Terms>());
+                atualizacao::reabrir_se_preciso(app);
             }
         });
 }
