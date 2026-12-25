@@ -34,5 +34,6 @@ App desktop (Tauri 2 + React + Rust) para várias sessões de agentes de código
 - Conversa: `acoes-logic.ts` agrupa ações seguidas. Seletores: `components/Select.tsx` abre no `<body>` (`lista-logic.ts`). Modelos do agy/OpenCode: `modelos.ts`
 - O agy sem terminal nega sozinho e responde `SUCCESS` com `denied_actions`: vira aviso (`avisoNegadoAgy`)
 - Projetos (specs/014): `projeto-logic.ts` (worktree → pasta principal, recentes), `commit-logic.ts`, `components/NewProject.tsx`
+- Abrir programas de fora: sempre `ambiente::comando` (ou `limpar_pty` no terminal), nunca `Command::new` direto; tira as variáveis do AppImage (`src-tauri/src/ambiente.rs`)
 - Janelas flutuantes: rótulos `bolha` e `painel` (main.tsx escolhe pelo rótulo), estado em `painel-logic.ts`, Rust em `src-tauri/src/anexos.rs`
 - Rodar: `pnpm tauri dev`
