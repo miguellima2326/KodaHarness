@@ -10,6 +10,7 @@ import {
 } from "lucide-react";
 import type { FilePatch, Item } from "../types";
 import { ehLonga } from "../envio-logic";
+import { enderecoNoMarkdown } from "../abrir-logic";
 import { acaoAtual, resumoDasAcoes } from "../acoes-logic";
 import { makePatch } from "../engines/base";
 import { CodeBlock, DiffView, OutputView, patchStats } from "./Code";
@@ -19,6 +20,7 @@ export const Markdown = memo(({ text }: { text: string }) => (
   <div className="md">
     <ReactMarkdown
       remarkPlugins={[remarkGfm]}
+      urlTransform={enderecoNoMarkdown}
       components={{
         pre: ({ children }) => <>{children}</>,
         code: ({ className, children }) => {

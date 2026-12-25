@@ -1020,7 +1020,7 @@ function Chat({
       <div className="chat-body">
       <div className="chat-col">
       <div
-        className="messages" ref={scroller} onMouseUp={copiarSelecao}
+        className="messages" data-cwd={s.cwd} ref={scroller} onMouseUp={copiarSelecao}
         onScroll={(e) => {
           const el = e.currentTarget;
           stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;

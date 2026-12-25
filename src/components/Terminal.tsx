@@ -4,6 +4,7 @@ import { listen } from "@tauri-apps/api/event";
 import { Terminal as XTerm } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
 import { remoteDe } from "../remote";
+import { abrirFora } from "../abrir";
 import "@xterm/xterm/css/xterm.css";
 
 /** Um terminal por id: continua vivo (com o histórico) quando a tela troca de sessão. */
@@ -62,6 +63,8 @@ function getTerm(id: string, cwd: string): Entry {
     cursorBlink: true,
     allowProposedApi: true,
     scrollback: 5000,
+    // O padrão do xterm abre uma janela do próprio Koda.
+    linkHandler: { activate: (_, url) => { abrirFora(url).catch(() => {}); } },
     theme: {
       background: css("--panel", "#17181c"),
       foreground: css("--text", "#ececee"),

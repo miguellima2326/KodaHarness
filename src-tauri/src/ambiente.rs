@@ -123,6 +123,29 @@ fn pode_abrir(alvo: &str, home: &Path) -> bool {
         && !dentro.components().any(|c| c.as_os_str().to_string_lossy().starts_with('.'))
 }
 
+/// A janela do Koda só mostra o Koda: um endereço de fora tomaria o lugar do app, sem volta.
+fn e_do_koda(url: &tauri::Url) -> bool {
+    match (url.scheme(), url.host_str()) {
+        ("about", _) => true,
+        ("tauri", _) | ("http" | "https", Some("tauri.localhost")) => matches!(url.path(), "" | "/" | "/index.html"),
+        ("http", Some("localhost")) => cfg!(debug_assertions) && url.port() == Some(1420),
+        _ => false,
+    }
+}
+
+/// Rede de segurança do `src/abrir.ts`: pega o que não passa pelo clique, como o menu do botão direito.
+pub fn so_o_koda<R: tauri::Runtime>() -> tauri::plugin::TauriPlugin<R> {
+    tauri::plugin::Builder::new("so-o-koda")
+        .on_navigation(|_, url| {
+            let fica = e_do_koda(url);
+            if !fica && matches!(url.scheme(), "http" | "https") && url.host_str() != Some("tauri.localhost") {
+                tauri::async_runtime::spawn(abrir_fora(url.to_string()));
+            }
+            fica
+        })
+        .build()
+}
+
 /// Abre no programa padrão do sistema, sem as variáveis do AppImage.
 #[tauri::command]
 pub async fn abrir_fora(alvo: String) -> Result<(), String> {
@@ -166,6 +189,14 @@ mod tests {
         assert!(!arq("p/roda.sh") && !arq("p/.oculta/a.md") && !arq("p/fora.md") && !arq("p/nada.md"));
         assert!(!pode_abrir("/etc/hostname", &home));
         std::fs::remove_dir_all(home).unwrap();
+    }
+
+    #[test]
+    fn a_janela_nao_sai_do_koda() {
+        let ok = |u: &str| e_do_koda(&u.parse().unwrap());
+        assert!(ok("tauri://localhost") && ok("tauri://localhost/index.html") && ok("http://tauri.localhost/") && ok("about:blank"));
+        assert!(!ok("tauri://localhost/src/App.tsx") && !ok("http://tauri.localhost/README.md"));
+        assert!(!ok("https://example.com/") && !ok("http://localhost:3000/") && !ok("file:///etc/hostname"));
     }
 
     const DIR: &str = "/tmp/.mount_Koda_x";
