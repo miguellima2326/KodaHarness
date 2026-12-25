@@ -1,6 +1,6 @@
 # 023 · Temas e cores
 
-**Branch**: `023-temas` · **Status**: rascunho, aguardando o dono · **Versão**: a definir no lançamento
+**Branch**: `023-temas` · **Status**: aprovada pelo dono em 2026-12-25 · **Versão**: a definir no lançamento
 
 Pedido do dono: tema claro e escuro, cor de destaque que mude o app inteiro e mais liberdade para cada
 pessoa escolher as cores.
@@ -80,8 +80,9 @@ Teste: trocar a cor no computador, recarregar a página no celular e ver a cor n
 - **FR-002**: A troca de cor, tema ou tom DEVE valer na hora em todas as janelas e terminais abertos.
 - **FR-003**: Cores com significado NÃO DEVEM seguir o destaque, e DEVEM ter versão legível no tema claro.
 - **FR-004**: A pessoa DEVE poder usar qualquer cor, por seletor próprio do Koda ou por código.
-- **FR-005**: Texto comum DEVE ter contraste de pelo menos 4,5:1; ícones e bordas de controles, 3:1. Vale
-  para todos os temas, tons e cores de destaque.
+- **FR-005**: Texto DEVE ter contraste de pelo menos 4,5:1; ícones e marcas de foco e seleção, 3:1. Vale
+  para todos os temas, tons e cores de destaque. Exceção: no Grafite, os textos de apoio e os comentários
+  de código ficam como hoje (cerca de 3:1), por causa do FR-008.
 - **FR-006**: O Koda DEVE oferecer escuro, claro e igual ao sistema.
 - **FR-007**: As escolhas DEVEM ficar guardadas no computador e sobreviver a atualizações.
 - **FR-008**: Sem mexer em nada, a pessoa DEVE ver o Koda igual ao de hoje.
@@ -118,9 +119,9 @@ PR 1. Aprovar esta spec aprova essa mudança.
 - Tema diferente por projeto ou por sessão.
 - Ícone do app no sistema: continua verde, porque é fixado na instalação.
 
-## A confirmar com o dono
+## Confirmado pelo dono
 
-O texto acima já segue a sugestão de cada ponto.
+Sugestões aceitas com o merge da spec, em 2026-12-25.
 
 1. **Rosto do Koda**: muda com a cor escolhida; o logo e o ícone do app continuam verdes.
 2. **Liberdade**: qualquer cor de destaque, mas fundo só entre tons prontos, para nada ficar ilegível.
