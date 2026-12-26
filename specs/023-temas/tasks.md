@@ -43,18 +43,18 @@ Formato: `- [ ] T### [P?] [História?] descrição com caminho`. **(dono)** marc
 
 **Meta**: usar o Koda um dia inteiro no claro.
 
-- [ ] T015 [H3] Conferir no app real se o WebKitGTK informa e acompanha o tema do sistema; se não, ler pelo portal em `src-tauri/src/` com `zbus`
-- [ ] T016 [H3] `src/tema-logic.ts` e `tests/tema.test.ts`: cores do claro (Branco), inclusive as de significado, realce de código e terminal, com contraste conferido
-- [ ] T017 [H3] `src/App.css`: trocar todas as cores fixas restantes por variáveis com o valor atual no escuro; o teste passa a valer para qualquer cor escrita fora do bloco
-- [ ] T018 [H3] `src/components/EngineBadge.tsx`, `src/components/Sidebar.tsx` e `src/App.tsx`: cor de agente e de sessão legível no claro
-- [ ] T019 [H3] `src/tema.ts`, `src/components/Terminal.tsx` e `src-tauri/capabilities/`: escuro, claro e igual ao sistema, com terminal e barra de título
-- [ ] T020 [H3] `index.html`: aplicar `koda.cores` antes do primeiro desenho; conferir por gravação que não pisca
-- [ ] T021 [H3] `src/components/Aparencia.tsx`: escolha do tema
+- [x] T015 [H3] Conferir no app real se o WebKitGTK informa e acompanha o tema do sistema; se não, ler pelo portal em `src-tauri/src/` com `zbus`
+- [x] T016 [H3] `src/tema-logic.ts` e `tests/tema.test.ts`: cores do claro (Branco), inclusive as de significado, realce de código e terminal, com contraste conferido
+- [x] T017 [H3] `src/App.css`: trocar todas as cores fixas restantes por variáveis com o valor atual no escuro; o teste passa a valer para qualquer cor escrita fora do bloco
+- [x] T018 [H3] `src/App.css`: cor de sessão com contorno no claro (o selo do agente já é cinza)
+- [x] T019 [H3] `src/tema.ts`, `src/components/Terminal.tsx` e `src-tauri/capabilities/`: escuro, claro e igual ao sistema, com terminal e barra de título
+- [x] T020 [H3] `index.html`: aplicar `koda.tema` antes do primeiro desenho; conferir por gravação que não pisca
+- [x] T021 [H3] `src/components/Aparencia.tsx`: escolha do tema
 
 ## Fase 6: Conferência do PR 2
 
-- [ ] T022 Todas as telas no claro e no escuro, em 480 e 1280 px, com permissão, erro, alterações, código e terminal; trocar no meio de uma resposta, com rascunho e programa aberto no terminal; padrão igual a T001
-- [ ] T023 `pnpm exec tsc --noEmit`, `pnpm test`, `cargo check`; PR 2 para a `devel`
+- [x] T022 Todas as telas no claro e no escuro, em 480 e 1280 px, com permissão, erro, alterações, código e terminal; trocar no meio de uma resposta, com rascunho e programa aberto no terminal; padrão igual a T001
+- [x] T023 `pnpm exec tsc --noEmit`, `pnpm test`, `cargo check`; PR 2 para a `devel`
 - [ ] T024 **(dono)** Usar o tema claro no canal Devel, também no Windows quando fizer o teste de atualização
 
 ## Fase 7: Histórias 4 e 5, tons e celular (P2) · PR 3

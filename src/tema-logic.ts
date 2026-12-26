@@ -1,8 +1,11 @@
 // Cores do Koda a partir do que a pessoa escolheu (specs/023). Puro e testado.
 
 export type CorPronta = "limao" | "menta" | "ambar" | "lilas" | "azul" | "turquesa" | "rosa" | "neve";
+export type Tema = "escuro" | "claro" | "sistema";
+/** O que está na tela: "sistema" já resolvido. */
+export type Modo = "escuro" | "claro";
 /** `cor` é o nome de uma cor pronta ou um código `#rrggbb`. */
-export type Aparencia = { cor: string };
+export type Aparencia = { cor: string; tema: Tema };
 
 type Pronta = { nome: string; cor: string; clara: string };
 export const PRONTAS: Record<CorPronta, Pronta> = {
@@ -16,7 +19,7 @@ export const PRONTAS: Record<CorPronta, Pronta> = {
   neve: { nome: "Neve", cor: "#dfe1e6", clara: "#f1f2f5" },
 };
 
-export const APARENCIA_PADRAO: Aparencia = { cor: "limao" };
+export const APARENCIA_PADRAO: Aparencia = { cor: "limao", tema: "escuro" };
 
 const ehPronta = (v: unknown): v is CorPronta => Object.keys(PRONTAS).includes(v as string);
 
@@ -27,12 +30,17 @@ export function lerCodigo(texto: string): string | null {
   return /^[0-9a-f]{3}$/.test(h) ? `#${[...h].map((c) => c + c).join("")}` : null;
 }
 
-/** Configuração guardada → aparência válida. `antigo` é o `accent` de antes da 023. */
+function lerCor(cor: unknown, antigo: unknown) {
+  if (ehPronta(cor)) return cor;
+  if (typeof cor === "string") return lerCodigo(cor) ?? APARENCIA_PADRAO.cor;
+  return ehPronta(antigo) ? antigo : APARENCIA_PADRAO.cor;
+}
+
+/** Configuração guardada → aparência válida, campo a campo. `antigo` é o `accent` de antes da 023. */
 export function lerAparencia(guardado: unknown, antigo?: unknown): Aparencia {
-  const cor = (guardado as { cor?: unknown } | null | undefined)?.cor;
-  if (ehPronta(cor)) return { cor };
-  if (typeof cor === "string") return { cor: lerCodigo(cor) ?? APARENCIA_PADRAO.cor };
-  return { cor: ehPronta(antigo) ? antigo : APARENCIA_PADRAO.cor };
+  const g = (guardado ?? {}) as Record<string, unknown>;
+  const tema = (["escuro", "claro", "sistema"] as const).find((t) => t === g.tema) ?? APARENCIA_PADRAO.tema;
+  return { cor: lerCor(g.cor, antigo), tema };
 }
 
 export const codigoDa = (cor: string) => (ehPronta(cor) ? PRONTAS[cor].cor : lerCodigo(cor) ?? PRONTAS.limao.cor);
@@ -84,19 +92,23 @@ export function deHsv({ h, s, v }: Hsv) {
 }
 
 /* ---------- lista final ---------- */
-/** Fundos do Grafite onde aparece texto na cor de destaque. */
-export const FUNDOS = ["#121316", "#17181c", "#1d1e23", "#24252b"];
+/** Fundos onde aparece texto: `--bg`, `--panel`, `--panel-2` e `--panel-3` do App.css (um teste compara). */
+export const FUNDOS: Record<Modo, string[]> = {
+  escuro: ["#121316", "#17181c", "#1d1e23", "#24252b"],
+  claro: ["#f7f7f9", "#ffffff", "#f1f2f5", "#e7e8ed"],
+};
 /** Fundo suave mais forte pintado com o próprio destaque (etiquetas). */
 const SUAVE = 0.12;
 
-/** A mesma cor, clareada só o necessário para servir de texto em todos os fundos. */
-export function legivel(cor: string) {
-  const serve = (c: string) => FUNDOS.every((f) => contraste(c, f) >= TEXTO && contraste(c, misturar(f, c, SUAVE)) >= TEXTO);
+/** A mesma cor, clareada (ou escurecida, no claro) só o necessário para servir de texto em todos os fundos. */
+export function legivel(cor: string, modo: Modo) {
+  const serve = (c: string) => FUNDOS[modo].every((f) => contraste(c, f) >= TEXTO && contraste(c, misturar(f, c, SUAVE)) >= TEXTO);
+  const fim = modo === "claro" ? "#000000" : "#ffffff";
   for (let q = 0; q < 1; q += 0.02) {
-    const c = misturar(cor, "#ffffff", q);
+    const c = misturar(cor, fim, q);
     if (serve(c)) return c;
   }
-  return "#ffffff";
+  return fim;
 }
 
 export type Cores = {
@@ -108,27 +120,32 @@ export type Cores = {
   borda: string;
   /** Textos, ícones, bordas e foco. */
   texto: string;
-  textoClaro: string;
-  /** "Deu certo": é o limão da marca só no padrão; com outra cor não segue o destaque. */
+  /** Links: um pouco mais afastado do fundo que `texto`. */
+  textoForte: string;
+  /** Traço do rosto dormindo, que é escuro nos dois temas. */
+  dorme: string;
+  /** "Deu certo": é o limão da marca só no escuro padrão; com outra cor não segue o destaque. */
   sucesso: string;
   /** Verde-claro dos programas do terminal, pela mesma regra. */
   verdeTerminal: string;
 };
 
-export function cores(a: Aparencia): Cores {
+export function cores(a: Pick<Aparencia, "cor">, modo: Modo): Cores {
   const cheio = codigoDa(a.cor);
   const pronta = ehPronta(a.cor) ? PRONTAS[a.cor] : undefined;
   const sobre = textoSobre(cheio);
-  const texto = legivel(cheio);
+  const texto = legivel(cheio, modo);
+  const claro = modo === "claro";
   const escurecer = sobre === "#ffffff" || luz(cheio) > 0.9;
   const limao = cheio === PRONTAS.limao.cor;
   return {
     cheio, sobre, texto,
     cheioHover: pronta?.clara ?? misturar(cheio, escurecer ? "#000000" : "#ffffff", escurecer ? 0.14 : 0.25),
-    borda: FUNDOS.every((f) => contraste(cheio, f) >= MARCA) ? cheio : texto,
-    textoClaro: pronta?.clara ?? misturar(texto, "#ffffff", 0.25),
-    sucesso: limao ? cheio : "#6fcf97",
-    verdeTerminal: limao ? cheio : "#a5dfa0",
+    borda: FUNDOS[modo].every((f) => contraste(cheio, f) >= MARCA) ? cheio : texto,
+    textoForte: claro ? misturar(texto, "#000000", 0.2) : pronta?.clara ?? misturar(texto, "#ffffff", 0.25),
+    dorme: legivel(cheio, "escuro"),
+    sucesso: claro ? "#17704a" : limao ? cheio : "#6fcf97",
+    verdeTerminal: claro ? "#2f7d1f" : limao ? cheio : "#a5dfa0",
   };
 }
 
@@ -141,9 +158,25 @@ export function variaveis(c: Cores): Record<string, string> {
     "--accent-anel": c.borda === c.cheio ? "transparent" : c.borda,
     "--on-accent": c.sobre,
     "--accent-txt": c.texto,
-    "--accent-txt-2": c.textoClaro,
+    "--accent-txt-2": c.textoForte,
+    "--rosto-dorme": c.dorme,
     "--accent-txt-rgb": rgb(c.texto).join(" "),
     "--sucesso": c.sucesso,
     "--sucesso-rgb": rgb(c.sucesso).join(" "),
   };
 }
+
+/** Paleta dos programas do terminal. `brightGreen` vem de `cores()`. */
+export const TERMINAL = {
+  escuro: {
+    black: "#26282e", brightBlack: "#676973", red: "#f0707f", brightRed: "#f48e99", green: "#8fd16a",
+    yellow: "#f2c25c", brightYellow: "#f6d48a", blue: "#8ab4f0", brightBlue: "#a9c8f5",
+    magenta: "#c3a6f0", brightMagenta: "#d7c4f5", cyan: "#7fd4d0", brightCyan: "#a6e3e0", white: "#d9dade", brightWhite: "#ffffff",
+  },
+  // No claro, "branco" também precisa aparecer: vira cinza-escuro, como nos outros terminais claros.
+  claro: {
+    black: "#24262c", brightBlack: "#646772", red: "#b8283b", brightRed: "#c9303f", green: "#2c6e1f",
+    yellow: "#835500", brightYellow: "#936000", blue: "#2458ad", brightBlue: "#2f68c4",
+    magenta: "#7a3cc0", brightMagenta: "#8a4bd1", cyan: "#1a6670", brightCyan: "#1f7480", white: "#555862", brightWhite: "#1b1c21",
+  },
+} satisfies Record<Modo, Record<string, string>>;

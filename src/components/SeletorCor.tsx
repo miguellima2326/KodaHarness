@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { cores, deHsv, lerCodigo, paraHsv, type Hsv } from "../tema-logic";
-import { fimDaPrevia, previa } from "../tema";
+import { fimDaPrevia, modoAtual, previa } from "../tema";
 import { KodaFace } from "./KodaFace";
 
 const EIXOS: { id: keyof Hsv; nome: string; max: number; unidade: string }[] = [
@@ -23,9 +23,10 @@ export function SeletorCor({ inicial, onUsar, onCancelar }: { inicial: string; o
   const [codigo, setCodigo] = useState(inicial);
   const caixa = useRef<HTMLDivElement>(null);
   const invalido = !lerCodigo(codigo);
-  const c = cores({ cor });
+  const modo = modoAtual();
+  const c = cores({ cor }, modo);
 
-  useEffect(() => { previa({ cor }); }, [cor]);
+  useEffect(() => { previa(cor); }, [cor]);
   // Sair da tela sem confirmar também devolve a cor anterior.
   useEffect(() => { caixa.current?.querySelector("input")?.focus(); return fimDaPrevia; }, []);
 
@@ -74,7 +75,7 @@ export function SeletorCor({ inicial, onUsar, onCancelar }: { inicial: string; o
       </div>
       <p id="cor-recado" className={`cor-recado ${invalido ? "ruim" : ""}`} role="status">
         {invalido ? "Código inválido. Use 6 números ou letras de A a F, como #7fe0b8."
-          : c.texto !== c.cheio ? "Para dar boa leitura, textos e bordas usam um tom mais claro desta cor." : ""}
+          : c.texto !== c.cheio ? `Para dar boa leitura, textos e bordas usam um tom mais ${modo === "claro" ? "escuro" : "claro"} desta cor.` : ""}
       </p>
       <div className="cor-botoes">
         <button className="btn sm primary" disabled={invalido} onClick={() => onUsar(cor)}>Usar esta cor</button>

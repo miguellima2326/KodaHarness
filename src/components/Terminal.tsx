@@ -5,7 +5,8 @@ import { Terminal as XTerm } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
 import { remoteDe } from "../remote";
 import { abrirFora } from "../abrir";
-import { aoMudarCores, coresAtuais } from "../tema";
+import { aoMudarCores, coresAtuais, modoAtual } from "../tema";
+import { TERMINAL } from "../tema-logic";
 import "@xterm/xterm/css/xterm.css";
 
 /** Um terminal por id: continua vivo (com o histórico) quando a tela troca de sessão. */
@@ -26,16 +27,10 @@ function temaDoTerminal() {
     background: css("--panel", "#17181c"),
     foreground: css("--text", "#ececee"),
     cursor: c.texto,
-    cursorAccent: "#17181c",
+    cursorAccent: css("--panel", "#17181c"),
     selectionBackground: `${c.texto}33`,
-    black: "#26282e", brightBlack: "#676973",
-    red: "#f0707f", brightRed: "#f48e99",
-    green: "#8fd16a", brightGreen: c.verdeTerminal,
-    yellow: "#f2c25c", brightYellow: "#f6d48a",
-    blue: "#8ab4f0", brightBlue: "#a9c8f5",
-    magenta: "#c3a6f0", brightMagenta: "#d7c4f5",
-    cyan: "#7fd4d0", brightCyan: "#a6e3e0",
-    white: "#d9dade", brightWhite: "#ffffff",
+    ...TERMINAL[modoAtual()],
+    brightGreen: c.verdeTerminal,
   };
 }
 
