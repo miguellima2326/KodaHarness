@@ -381,6 +381,13 @@ $("modelo").onclick = () => { menu = menu === "modelo" ? null : "modelo"; desenh
 $("barra").onclick = () => { menu = null; $("texto").value = "/"; desenharCaixa(); $("texto").focus(); };
 $("sugestao").onclick = () => { $("texto").value = dados.conversa.sugestao; desenharCaixa(); $("texto").focus(); };
 
+// A barra do navegador acompanha a cor do topo da página.
+function pintarBarra() {
+  document.querySelector("meta[name=theme-color]").content = getComputedStyle(document.documentElement).getPropertyValue("--panel").trim();
+}
+matchMedia("(prefers-color-scheme: light)").addEventListener("change", pintarBarra);
+pintarBarra();
+
 (async () => {
   const codigo = new URLSearchParams(location.hash.slice(1)).get("c");
   if (codigo) await parear(codigo);

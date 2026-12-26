@@ -61,16 +61,16 @@ Formato: `- [ ] T### [P?] [História?] descrição com caminho`. **(dono)** marc
 
 **Meta**: escolher o tom de cada tema e ver a mesma aparência no celular.
 
-- [ ] T025 [H4] `src/tema-logic.ts` e `tests/tema.test.ts`: Preto, Azulado, Cinza e Creme; contraste dos seis tons com cores prontas e extremas
-- [ ] T026 [H4] `src/components/Aparencia.tsx`: tons do tema em uso, um guardado para cada; **Voltar ao padrão** inclui tema e tom
-- [ ] T027 [H5] `src-tauri/src/celular/mod.rs` e `servidor.rs`: receber as cores, validar e servir `/tema.css`; `cargo test` com nome desconhecido e valor malicioso
-- [ ] T028 [H5] `src-tauri/src/celular/pagina.css`, `pagina.html`, `pagina.js` e `src/celular.ts`: usar as variáveis, enviar ao ligar e ao mudar, cor da barra do navegador
+- [x] T025 [H4] `src/tema-logic.ts` e `tests/tema.test.ts`: Preto, Azulado, Cinza e Creme; contraste dos seis tons com cores prontas e extremas
+- [x] T026 [H4] `src/components/Aparencia.tsx`: tons do tema em uso, um guardado para cada; **Voltar ao padrão** inclui tema e tom
+- [x] T027 [H5] `src-tauri/src/celular/mod.rs` e `servidor.rs`: receber as cores, validar e servir `/tema.css`; `cargo test` com nome desconhecido e valor malicioso
+- [x] T028 [H5] `src-tauri/src/celular/pagina.css`, `pagina.html`, `pagina.js` e `src/celular.ts`: usar as variáveis, enviar ao ligar e ao mudar, cor da barra do navegador
 
 ## Fase 8: Conferência do PR 3
 
-- [ ] T029 Capturas dos seis tons e da página do celular em claro, escuro e igual ao sistema
-- [ ] T030 `README.md`: uma linha sobre temas
-- [ ] T031 `pnpm exec tsc --noEmit`, `pnpm test`, `cargo check` e `cargo test`; PR 3 para a `devel`
+- [x] T029 Capturas dos seis tons e da página do celular em claro, escuro e igual ao sistema
+- [x] T030 `README.md`: uma linha sobre temas
+- [x] T031 `pnpm exec tsc --noEmit`, `pnpm test`, `cargo check` e `cargo test`; PR 3 para a `devel`
 - [ ] T032 **(dono)** Abrir a página no celular depois de trocar a cor
 
 ## Dependências

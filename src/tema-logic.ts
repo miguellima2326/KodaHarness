@@ -5,7 +5,23 @@ export type Tema = "escuro" | "claro" | "sistema";
 /** O que está na tela: "sistema" já resolvido. */
 export type Modo = "escuro" | "claro";
 /** `cor` é o nome de uma cor pronta ou um código `#rrggbb`. */
-export type Aparencia = { cor: string; tema: Tema };
+export type Aparencia = { cor: string; tema: Tema; tomEscuro: TomEscuro; tomClaro: TomClaro };
+
+export type TomEscuro = "grafite" | "preto" | "azulado";
+export type TomClaro = "branco" | "cinza" | "creme";
+export type Tom = TomEscuro | TomClaro;
+type InfoTom = { nome: string; modo: Modo; fundos: string[] };
+/** `fundos`: `--bg`, `--panel`, `--panel-2` e `--panel-3` do App.css, onde aparece texto (um teste compara). */
+export const TONS: Record<Tom, InfoTom> = {
+  grafite: { nome: "Grafite", modo: "escuro", fundos: ["#121316", "#17181c", "#1d1e23", "#24252b"] },
+  preto: { nome: "Preto", modo: "escuro", fundos: ["#000000", "#0b0b0d", "#141417", "#1d1d21"] },
+  azulado: { nome: "Azulado", modo: "escuro", fundos: ["#0f141c", "#141a24", "#1a212d", "#222b39"] },
+  branco: { nome: "Branco", modo: "claro", fundos: ["#f7f7f9", "#ffffff", "#f1f2f5", "#e7e8ed"] },
+  cinza: { nome: "Cinza", modo: "claro", fundos: ["#e8e9ed", "#f3f4f6", "#e6e7eb", "#dddfe4"] },
+  creme: { nome: "Creme", modo: "claro", fundos: ["#f8f5ea", "#fefcf4", "#f3efe0", "#e9e4d1"] },
+};
+export const tonsDo = (modo: Modo) => (Object.keys(TONS) as Tom[]).filter((t) => TONS[t].modo === modo);
+export const tomDe = (a: Aparencia, modo: Modo): Tom => (modo === "claro" ? a.tomClaro : a.tomEscuro);
 
 type Pronta = { nome: string; cor: string; clara: string };
 export const PRONTAS: Record<CorPronta, Pronta> = {
@@ -19,7 +35,7 @@ export const PRONTAS: Record<CorPronta, Pronta> = {
   neve: { nome: "Neve", cor: "#dfe1e6", clara: "#f1f2f5" },
 };
 
-export const APARENCIA_PADRAO: Aparencia = { cor: "limao", tema: "escuro" };
+export const APARENCIA_PADRAO: Aparencia = { cor: "limao", tema: "escuro", tomEscuro: "grafite", tomClaro: "branco" };
 
 const ehPronta = (v: unknown): v is CorPronta => Object.keys(PRONTAS).includes(v as string);
 
@@ -40,7 +56,11 @@ function lerCor(cor: unknown, antigo: unknown) {
 export function lerAparencia(guardado: unknown, antigo?: unknown): Aparencia {
   const g = (guardado ?? {}) as Record<string, unknown>;
   const tema = (["escuro", "claro", "sistema"] as const).find((t) => t === g.tema) ?? APARENCIA_PADRAO.tema;
-  return { cor: lerCor(g.cor, antigo), tema };
+  const tom = (modo: Modo, v: unknown) => tonsDo(modo).find((t) => t === v) ?? tomDe(APARENCIA_PADRAO, modo);
+  return {
+    cor: lerCor(g.cor, antigo), tema,
+    tomEscuro: tom("escuro", g.tomEscuro) as TomEscuro, tomClaro: tom("claro", g.tomClaro) as TomClaro,
+  };
 }
 
 export const codigoDa = (cor: string) => (ehPronta(cor) ? PRONTAS[cor].cor : lerCodigo(cor) ?? PRONTAS.limao.cor);
@@ -92,17 +112,13 @@ export function deHsv({ h, s, v }: Hsv) {
 }
 
 /* ---------- lista final ---------- */
-/** Fundos onde aparece texto: `--bg`, `--panel`, `--panel-2` e `--panel-3` do App.css (um teste compara). */
-export const FUNDOS: Record<Modo, string[]> = {
-  escuro: ["#121316", "#17181c", "#1d1e23", "#24252b"],
-  claro: ["#f7f7f9", "#ffffff", "#f1f2f5", "#e7e8ed"],
-};
 /** Fundo suave mais forte pintado com o próprio destaque (etiquetas). */
 const SUAVE = 0.12;
 
 /** A mesma cor, clareada (ou escurecida, no claro) só o necessário para servir de texto em todos os fundos. */
-export function legivel(cor: string, modo: Modo) {
-  const serve = (c: string) => FUNDOS[modo].every((f) => contraste(c, f) >= TEXTO && contraste(c, misturar(f, c, SUAVE)) >= TEXTO);
+export function legivel(cor: string, tom: Tom) {
+  const { fundos, modo } = TONS[tom];
+  const serve = (c: string) => fundos.every((f) => contraste(c, f) >= TEXTO && contraste(c, misturar(f, c, SUAVE)) >= TEXTO);
   const fim = modo === "claro" ? "#000000" : "#ffffff";
   for (let q = 0; q < 1; q += 0.02) {
     const c = misturar(cor, fim, q);
@@ -130,20 +146,20 @@ export type Cores = {
   verdeTerminal: string;
 };
 
-export function cores(a: Pick<Aparencia, "cor">, modo: Modo): Cores {
+export function cores(a: Pick<Aparencia, "cor">, tom: Tom): Cores {
   const cheio = codigoDa(a.cor);
   const pronta = ehPronta(a.cor) ? PRONTAS[a.cor] : undefined;
   const sobre = textoSobre(cheio);
-  const texto = legivel(cheio, modo);
-  const claro = modo === "claro";
+  const texto = legivel(cheio, tom);
+  const claro = TONS[tom].modo === "claro";
   const escurecer = sobre === "#ffffff" || luz(cheio) > 0.9;
   const limao = cheio === PRONTAS.limao.cor;
   return {
     cheio, sobre, texto,
     cheioHover: pronta?.clara ?? misturar(cheio, escurecer ? "#000000" : "#ffffff", escurecer ? 0.14 : 0.25),
-    borda: FUNDOS[modo].every((f) => contraste(cheio, f) >= MARCA) ? cheio : texto,
+    borda: TONS[tom].fundos.every((f) => contraste(cheio, f) >= MARCA) ? cheio : texto,
     textoForte: claro ? misturar(texto, "#000000", 0.2) : pronta?.clara ?? misturar(texto, "#ffffff", 0.25),
-    dorme: legivel(cheio, "escuro"),
+    dorme: legivel(cheio, "grafite"),
     sucesso: claro ? "#17704a" : limao ? cheio : "#6fcf97",
     verdeTerminal: claro ? "#2f7d1f" : limao ? cheio : "#a5dfa0",
   };
@@ -180,3 +196,19 @@ export const TERMINAL = {
     magenta: "#7a3cc0", brightMagenta: "#8a4bd1", cyan: "#1a6670", brightCyan: "#1f7480", white: "#555862", brightWhite: "#1b1c21",
   },
 } satisfies Record<Modo, Record<string, string>>;
+
+/* ---------- página do celular ---------- */
+/** Cores da página do celular, com os nomes de `celular/pagina.css`. Só `#rrggbb` ou `#rrggbbaa`: o Rust recusa o resto. */
+export function coresDoCelular(lidas: Record<string, string>, c: Cores, tom: Tom): Record<string, string> {
+  // O build encurta `#000000` para `#000`.
+  const v = Object.fromEntries(Object.entries(lidas).map(([k, x]) => [k, x.replace(/^#(.)(.)(.)$/, "#$1$1$2$2$3$3")]));
+  const claro = TONS[tom].modo === "claro";
+  return {
+    bg: v["--bg"], panel: v["--panel"], "panel-2": v["--panel-2"], "panel-3": v["--panel-3"], line: v["--line"], linha: v["--line-2"],
+    texto: v["--text"], muted: v["--muted"], fraco: v["--faint"], lista: v["--texto-lista"], foco: v["--borda-foco"],
+    codigo: tom === "grafite" ? "#101115" : v["--codigo-bloco"],
+    destaque: c.cheio, "sobre-destaque": c.sobre, "borda-destaque": c.borda, limao: c.texto,
+    ambar: v["--amber"], "ambar-borda": `${v["--amber"]}66`, "ambar-fundo": `${v["--amber"]}0d`,
+    erro: v["--erro-txt-2"], "erro-fundo": claro ? misturar(v["--panel"], v["--red"], 0.1) : "#3a2229",
+  };
+}

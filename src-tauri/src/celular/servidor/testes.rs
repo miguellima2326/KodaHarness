@@ -135,3 +135,44 @@ fn nao_escuta_em_todas_as_redes_e_fecha_a_porta() {
     std::thread::sleep(Duration::from_millis(100));
     assert!(TcpStream::connect(e).is_err());
 }
+
+fn mapa(v: &[(&str, &str)]) -> HashMap<String, String> {
+    v.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect()
+}
+
+#[test]
+fn tema_so_aceita_nomes_conhecidos_e_cores() {
+    let (n, s) = subir();
+    let pegar = || pedir(s.endereco, "GET", "/tema.css", &[], "").texto.split_once("\r\n\r\n").unwrap().1.to_string();
+    assert_eq!(pegar(), "", "antes de o app mandar, valem as cores do pagina.css");
+
+    let escuro = mapa(&[
+        ("bg", "#000000"),
+        ("ambar-fundo", "#f2c25c0d"),
+        ("panel", "#fff} body{display:none"),
+        ("texto", "url(http://x.test/a)"),
+        ("muted", "#12345"),
+        ("fraco", "#ééé"),
+        ("mono", "#111111"),
+        ("x} body{display:none} :root{--y", "#222222"),
+    ]);
+    let claro = mapa(&[("bg", "#ffffff")]);
+    n.vestir("escuro", &escuro, &claro);
+    assert_eq!(pegar(), ":root { --bg: #000000; --ambar-fundo: #f2c25c0d; color-scheme: dark; }\n");
+    n.vestir("claro", &escuro, &claro);
+    assert_eq!(pegar(), ":root { --bg: #ffffff; color-scheme: light; }\n");
+    n.vestir("sistema", &escuro, &claro);
+    assert_eq!(
+        pegar(),
+        ":root { --bg: #000000; --ambar-fundo: #f2c25c0d; color-scheme: dark; }\n@media (prefers-color-scheme: light) { :root { --bg: #ffffff; color-scheme: light; } }\n"
+    );
+}
+
+#[test]
+fn toda_cor_do_tema_existe_na_pagina() {
+    let raiz = ESTILO.split_once(":root {").unwrap().1.split_once('}').unwrap().0;
+    for nome in CORES {
+        assert!(raiz.contains(&format!("--{nome}: #")), "--{nome} não está no pagina.css");
+    }
+    assert!(PAGINA.find("/pagina.css") < PAGINA.find("/tema.css"));
+}

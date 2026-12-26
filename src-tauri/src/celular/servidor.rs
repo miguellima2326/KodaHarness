@@ -90,6 +90,8 @@ struct Memoria {
     codigo: Option<Codigo>,
     pedidos: HashMap<String, Pedido>,
     publicado: Publicado,
+    /// Cores escolhidas no app, já em CSS. Vazio = valem as do `pagina.css`.
+    tema: String,
     /// aparelho → última vez que pediu algo
     vistos: HashMap<String, Instant>,
     /// sessão → última vez que um celular pediu a conversa
@@ -115,6 +117,30 @@ fn segredo() -> String {
 
 fn hash(t: &str) -> String {
     Sha256::digest(t.as_bytes()).iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// Variáveis do `pagina.css` que o app pode trocar.
+const CORES: [&str; 21] = [
+    "bg", "panel", "panel-2", "panel-3", "line", "linha", "texto", "muted", "fraco", "lista", "foco", "codigo", "destaque", "sobre-destaque",
+    "borda-destaque", "limao", "ambar", "ambar-borda", "ambar-fundo", "erro", "erro-fundo",
+];
+
+/// Só `#rrggbb` e `#rrggbbaa`: o valor entra no CSS sem escape.
+fn eh_cor(v: &str) -> bool {
+    v.strip_prefix('#').is_some_and(|h| matches!(h.len(), 6 | 8) && h.bytes().all(|b| b.is_ascii_hexdigit()))
+}
+
+/// Monta o `/tema.css`. Nome desconhecido ou valor que não é cor fica de fora.
+fn css_do_tema(tema: &str, escuro: &HashMap<String, String>, claro: &HashMap<String, String>) -> String {
+    let bloco = |esquema: &str, m: &HashMap<String, String>| {
+        let vars: String = CORES.iter().filter_map(|n| m.get(*n).filter(|v| eh_cor(v)).map(|v| format!("--{n}: {v}; "))).collect();
+        format!(":root {{ {vars}color-scheme: {esquema}; }}\n")
+    };
+    match tema {
+        "claro" => bloco("light", claro),
+        "sistema" => format!("{}@media (prefers-color-scheme: light) {{ {} }}\n", bloco("dark", escuro), bloco("light", claro).trim_end()),
+        _ => bloco("dark", escuro),
+    }
 }
 
 impl Nucleo {
@@ -169,6 +195,10 @@ impl Nucleo {
         g.aparelhos.retain(|a| a.id != id);
         self.memoria.lock().unwrap().vistos.remove(id);
         self.gravar(&g)
+    }
+
+    pub fn vestir(&self, tema: &str, escuro: &HashMap<String, String>, claro: &HashMap<String, String>) {
+        self.memoria.lock().unwrap().tema = css_do_tema(tema, escuro, claro);
     }
 
     pub fn publicar(&self, lista: Value, conversas: HashMap<String, Value>) {
@@ -371,6 +401,10 @@ fn atender(n: &Nucleo, host: &str, mut req: Request) {
         (Method::Get, "/md.js") => responder(req, 200, "text/javascript; charset=utf-8", MARKDOWN.into(), None),
         (Method::Get, "/koda.svg") => responder(req, 200, "image/svg+xml", LOGO.into(), None),
         (Method::Get, "/pagina.css") => responder(req, 200, "text/css; charset=utf-8", ESTILO.into(), None),
+        (Method::Get, "/tema.css") => {
+            let css = n.memoria.lock().unwrap().tema.clone();
+            responder(req, 200, "text/css; charset=utf-8", css, None)
+        }
         (Method::Post, "/api/parear") => match n.parear(corpo["codigo"].as_str().unwrap_or(""), corpo["nome"].as_str().unwrap_or("")) {
             Ok((pedido, numero)) => ok(req, json!({ "pedido": pedido, "numero": numero }), None),
             Err((s, m)) => erro(req, s, m),
