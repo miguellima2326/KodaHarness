@@ -12,7 +12,7 @@ Claude Code, Codex, Antigravity (agy) e OpenCode são cidadãos de primeira clas
 O Koda não guarda chaves de API nem cobra por nada: usa os CLIs já instalados e logados (assinatura Claude Pro, camadas gratuitas do Codex/OpenCode). Histórico do Claude é lido de `~/.claude/projects` sem ser alterado. Dados próprios do Koda ficam na pasta de dados do app.
 
 ### IV. Identidade visual própria
-Visual grafite neutro (#17181C) com o verde-limão da marca (#B6F23C) só nos destaques, texto escuro sobre o limão. Proibido: laranja ou qualquer coisa que lembre o Claude, neon, degradês, brilhos, ícones coloridos, dropdowns nativos do sistema. Ícones monocromáticos. O rosto do Koda (`KodaFace`) mostra o estado da sessão.
+O padrão do Koda é grafite neutro (#17181C) com o verde-limão da marca (#B6F23C) só nos destaques. A pessoa pode trocar a cor de destaque, o tema e o tom do fundo; o texto continua legível em qualquer escolha, e avisos de permissão, erros e "Sem travas" mantêm cores próprias. O que o Koda oferece pronto nunca é laranja nem lembra o Claude; quem quiser essa cor escolhe por conta própria. Proibido: neon, degradês (exceto a trilha do seletor de cor, que mostra a própria escala), brilhos, ícones coloridos, dropdowns nativos do sistema. Ícones monocromáticos. O rosto do Koda (`KodaFace`) mostra o estado da sessão e segue a cor de destaque; o logo e o ícone do app continuam verde-limão.
 
 ### V. Seguro por padrão
 Permissões dos agentes são pedidas na conversa e nunca aprovadas sozinhas, a não ser no modo escolhido pelo usuário. Ações destrutivas (apagar, descartar alterações, `git` que reescreve histórico) pedem confirmação. Variáveis `CLAUDECODE`/`CLAUDE_CODE_*` herdadas são removidas ao iniciar processos.
@@ -38,4 +38,4 @@ Linux é a plataforma principal, mas o código não pode quebrar macOS e Windows
 
 Esta constituição vale acima de qualquer outra prática do repositório. Mudanças nela são feitas por PR, com o motivo descrito, e sobem a versão: MAJOR quando um princípio muda de sentido, MINOR quando um princípio é adicionado, PATCH para ajustes de texto.
 
-**Versão**: 1.0.0 | **Ratificada**: 2026-12-21 | **Última alteração**: 2026-12-21
+**Versão**: 2.0.0 | **Ratificada**: 2026-12-21 | **Última alteração**: 2026-12-25 (princípio IV: a pessoa escolhe as cores; specs/023)

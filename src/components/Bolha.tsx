@@ -4,7 +4,7 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { useRodando } from "../rodando";
 import { precisaDeVoce } from "../painel-logic";
 import { KodaFace, type KodaEstado } from "./KodaFace";
-import "../settings"; // cor de destaque
+import "../settings"; // aplica as cores escolhidas nesta janela também
 import "../App.css";
 
 /** O Koda solto na tela: o rosto mostra o que está acontecendo; arrastar move, clicar abre a telinha. */

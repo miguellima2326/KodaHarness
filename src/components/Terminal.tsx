@@ -5,6 +5,7 @@ import { Terminal as XTerm } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
 import { remoteDe } from "../remote";
 import { abrirFora } from "../abrir";
+import { aoMudarCores, coresAtuais } from "../tema";
 import "@xterm/xterm/css/xterm.css";
 
 /** Um terminal por id: continua vivo (com o histórico) quando a tela troca de sessão. */
@@ -17,6 +18,28 @@ const observadores = new Map<string, Set<(texto: string) => void>>();
 function css(name: string, fallback: string) {
   return getComputedStyle(document.documentElement).getPropertyValue(name).trim() || fallback;
 }
+
+/** O cursor e a seleção seguem o destaque; as cores que os programas usam, não (specs/023). */
+function temaDoTerminal() {
+  const c = coresAtuais();
+  return {
+    background: css("--panel", "#17181c"),
+    foreground: css("--text", "#ececee"),
+    cursor: c.texto,
+    cursorAccent: "#17181c",
+    selectionBackground: `${c.texto}33`,
+    black: "#26282e", brightBlack: "#676973",
+    red: "#f0707f", brightRed: "#f48e99",
+    green: "#8fd16a", brightGreen: c.verdeTerminal,
+    yellow: "#f2c25c", brightYellow: "#f6d48a",
+    blue: "#8ab4f0", brightBlue: "#a9c8f5",
+    magenta: "#c3a6f0", brightMagenta: "#d7c4f5",
+    cyan: "#7fd4d0", brightCyan: "#a6e3e0",
+    white: "#d9dade", brightWhite: "#ffffff",
+  };
+}
+
+aoMudarCores(() => { for (const { term } of terms.values()) term.options.theme = temaDoTerminal(); });
 
 function decode(b64: string) {
   const bin = atob(b64);
@@ -65,21 +88,7 @@ function getTerm(id: string, cwd: string): Entry {
     scrollback: 5000,
     // O padrão do xterm abre uma janela do próprio Koda.
     linkHandler: { activate: (_, url) => { abrirFora(url).catch(() => {}); } },
-    theme: {
-      background: css("--panel", "#17181c"),
-      foreground: css("--text", "#ececee"),
-      cursor: css("--accent", "#b6f23c"),
-      cursorAccent: "#17181c",
-      selectionBackground: "#b6f23c33",
-      black: "#26282e", brightBlack: "#676973",
-      red: "#f0707f", brightRed: "#f48e99",
-      green: "#8fd16a", brightGreen: "#b6f23c",
-      yellow: "#f2c25c", brightYellow: "#f6d48a",
-      blue: "#8ab4f0", brightBlue: "#a9c8f5",
-      magenta: "#c3a6f0", brightMagenta: "#d7c4f5",
-      cyan: "#7fd4d0", brightCyan: "#a6e3e0",
-      white: "#d9dade", brightWhite: "#ffffff",
-    },
+    theme: temaDoTerminal(),
   });
   const fit = new FitAddon();
   term.loadAddon(fit);

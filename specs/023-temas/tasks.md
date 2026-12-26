@@ -11,32 +11,32 @@ Formato: `- [ ] T### [P?] [História?] descrição com caminho`. **(dono)** marc
 
 ## Fase 1: Base · PR 1
 
-- [ ] T001 Capturas das telas no padrão atual, para comparar depois: conversa, permissão, erro, alterações, terminal, Configurações, Extensões, Specs, Comparar, Uso, painel e bolha
-- [ ] T002 [P] `tests/tema.test.ts`: código válido e inválido; contraste; texto sobre a cor em toda a faixa (≥ 4,5:1); destaque legível com preto, branco, amarelo e azul-escuro; padrão igual aos valores de hoje; migração de `accent` e configuração estragada
-- [ ] T003 `src/tema-logic.ts`: funções puras que atendem T002, com as oito cores prontas
-- [ ] T004 `src/tema.ts` e `src/settings.ts`: guardar `aparencia`, aplicar as variáveis e avisar as outras janelas; sai `applyAccent`
-- [ ] T005 [P] `.specify/memory/constitution.md`: princípio IV conforme a spec, com a exceção do seletor; versão 2.0.0. Acertar o trecho equivalente em `CLAUDE.md`, se houver
+- [x] T001 Capturas das telas no padrão atual, para comparar depois: conversa, permissão, erro, alterações, terminal, Configurações, Extensões, Specs, Comparar, Uso, painel e bolha
+- [x] T002 [P] `tests/tema.test.ts`: código válido e inválido; contraste; texto sobre a cor em toda a faixa (≥ 4,5:1); destaque legível com preto, branco, amarelo e azul-escuro; padrão igual aos valores de hoje; migração de `accent` e configuração estragada
+- [x] T003 `src/tema-logic.ts`: funções puras que atendem T002, com as oito cores prontas
+- [x] T004 `src/tema.ts` e `src/settings.ts`: guardar `aparencia`, aplicar as variáveis e avisar as outras janelas; sai `applyAccent`
+- [x] T005 [P] `.specify/memory/constitution.md`: princípio IV conforme a spec, com a exceção do seletor; versão 2.0.0. Acertar o trecho equivalente em `CLAUDE.md`, se houver
 
 ## Fase 2: História 1, a cor vale no app inteiro (P1) · PR 1
 
 **Meta**: com Lilás, nenhum verde da marca fora do logo.
 
-- [ ] T006 [H1] `src/App.css`: trocar os verdes fixos por variáveis, separando destaque cheio de destaque legível; `tests/tema.test.ts` falha se sobrar verde da marca fora do bloco de variáveis
-- [ ] T007 [P] [H1] `src/components/KodaFace.tsx`: rosto pela variável, com traço legível; "erro" vermelho; "dormindo" com traço no destaque
-- [ ] T008 [P] [H1] `src/components/Terminal.tsx`: cursor, seleção e verde-claro pelo destaque, também nos terminais abertos
-- [ ] T009 [H1] `src/components/Painel.tsx` e `src/components/Bolha.tsx`: mudar na hora com a janela aberta
+- [x] T006 [H1] `src/App.css`: trocar os verdes fixos por variáveis, separando destaque cheio de destaque legível; `tests/tema.test.ts` falha se sobrar verde da marca fora do bloco de variáveis
+- [x] T007 [P] [H1] `src/components/KodaFace.tsx`: rosto pela variável, com traço legível; "erro" vermelho; "dormindo" com traço no destaque
+- [x] T008 [P] [H1] `src/components/Terminal.tsx`: cursor e seleção pelo destaque, também nos terminais abertos. O verde-claro não segue: com destaque vermelho, um "ok" de programa sairia vermelho
+- [x] T009 [H1] `src/components/Painel.tsx` e `src/components/Bolha.tsx`: mudar na hora com a janela aberta
 
 ## Fase 3: História 2, qualquer cor (P1) · PR 1
 
 **Meta**: escolher uma cor própria e continuar lendo tudo.
 
-- [ ] T010 [H2] `src/components/SeletorCor.tsx`: matiz, saturação, brilho e código; teclado; 480 px; erro de código inválido; aviso quando o tom for ajustado
-- [ ] T011 [H2] `src/components/Aparencia.tsx` e `src/components/Settings.tsx`: cores prontas, "Outra cor", prévia, **Usar esta cor**, **Cancelar** e **Voltar ao padrão**
+- [x] T010 [H2] `src/components/SeletorCor.tsx`: matiz, saturação, brilho e código; teclado; 480 px; erro de código inválido; aviso quando o tom for ajustado
+- [x] T011 [H2] `src/components/Aparencia.tsx` e `src/components/Settings.tsx`: cores prontas, "Outra cor", prévia, **Usar esta cor**, **Cancelar** e **Voltar ao padrão**
 
 ## Fase 4: Conferência do PR 1
 
-- [ ] T012 Comparar o padrão com T001; capturar tudo com Lilás, preto, branco, azul-escuro e amarelo-claro; atualizar partindo de uma configuração com Menta
-- [ ] T013 `pnpm exec tsc --noEmit`, `pnpm test`, `cargo check`; PR 1 para a `devel`
+- [x] T012 Comparar o padrão com T001; capturar tudo com Lilás, preto, branco, azul-escuro e amarelo-claro; atualizar partindo de uma configuração com Menta
+- [x] T013 `pnpm exec tsc --noEmit`, `pnpm test`, `cargo check`; PR 1 para a `devel`
 - [ ] T014 **(dono)** Usar uma cor própria no canal Devel e dizer o que ainda ficou verde ou ruim de ler
 
 ## Fase 5: História 3, claro, escuro ou do sistema (P1) · PR 2

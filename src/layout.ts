@@ -33,7 +33,7 @@ export const fecharGaveta = () => { if (gaveta) mudar({ recolhida, gaveta: false
 export const mostrarBarra = () => { if (arranjo(janela()).barra === "fora") mudar({ recolhida, gaveta: true }); };
 
 /** Janela de diálogo, lista ou menu aberto: o teclado é dele. */
-const listaAberta = () => !!document.querySelector(".overlay, .sel-menu, .mais-menu");
+const listaAberta = () => !!document.querySelector(".overlay, .sel-menu, .mais-menu, .seletor-cor");
 
 /** Ctrl+B, e Esc na gaveta. */
 export function useTeclasDaBarra() {

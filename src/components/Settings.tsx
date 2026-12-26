@@ -6,7 +6,8 @@ import { open } from "@tauri-apps/plugin-dialog";
 import { X, SlidersHorizontal, Bot, Palette, CheckCircle2, XCircle, RefreshCw, FolderOpen, Server, Smartphone } from "lucide-react";
 import type { EngineId } from "../types";
 import { adapterOf, ENGINE_ORDER, modelOptions, modeOptions } from "../engines";
-import { ACCENTS, cacheModels, updateEngine, updateSettings, useSettings, type Accent } from "../settings";
+import { cacheModels, updateEngine, updateSettings, useSettings } from "../settings";
+import { AparenciaPrefs } from "./Aparencia";
 import { EngineBadge } from "./EngineBadge";
 import { MachinesSection } from "./Machines";
 import { Select } from "./Select";
@@ -88,7 +89,7 @@ function NotifyPrefs() {
   );
 }
 
-function Row({ title, hint, children }: { title: string; hint?: string; children: React.ReactNode }) {
+export function Row({ title, hint, children }: { title: string; hint?: string; children: React.ReactNode }) {
   return (
     <div className="set-row">
       <div className="set-row-txt"><div className="set-row-title">{title}</div>{hint && <div className="set-row-hint">{hint}</div>}</div>
@@ -287,20 +288,7 @@ export function SettingsView({ home, onClose, onAgents }: { home: string; onClos
           )}
           {tab === "maquinas" && <MachinesSection />}
           {tab === "celular" && <CelularSettings />}
-          {tab === "aparencia" && (
-            <>
-              <h2>Aparência</h2>
-              <Row title="Cor de destaque" hint="Usada em botões, seleção e indicadores.">
-                <div className="swatches">
-                  {(Object.keys(ACCENTS) as Accent[]).map((k) => (
-                    <button key={k} title={ACCENTS[k].label} className={`swatch ${s.accent === k ? "sel" : ""}`}
-                      style={{ background: ACCENTS[k].solid }}
-                      onClick={() => updateSettings((x) => ({ ...x, accent: k }))} />
-                  ))}
-                </div>
-              </Row>
-            </>
-          )}
+          {tab === "aparencia" && <><h2>Aparência</h2><AparenciaPrefs /></>}
         </div>
       </div>
     </div>
