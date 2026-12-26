@@ -10,12 +10,12 @@ estilo viram variáveis que, no padrão, têm exatamente o valor de hoje.
 
 ## Contexto técnico
 
-**Linguagem/versão**: TypeScript (React 19) e CSS; Rust só para a página do celular e o tema do sistema no Linux
+**Linguagem/versão**: TypeScript (React 19) e CSS; Rust só para a página do celular
 
-**Dependências novas**: nenhuma (`zbus` já é usado no Linux)
+**Dependências novas**: nenhuma
 
 **Armazenamento**: `aparencia` dentro de `cockpit.settings`, com `tema`, `cor`, `tomEscuro` e `tomClaro`; e
-`koda.cores`, cópia das cores já calculadas, para abrir sem piscar
+`koda.tema`, cópia do tema escolhido, para abrir sem piscar
 
 **Testes**: `node --test` para `tema-logic.ts`; `cargo test` para o CSS do celular; capturas do app real
 
@@ -61,8 +61,8 @@ fica em 4,58:1.
 | Terminal | `src/components/Terminal.tsx` | tema trocado nos terminais abertos, sem recriar |
 | Tela | `src/components/Aparencia.tsx` (novo) | tema, tom, cores prontas, seletor e voltar ao padrão |
 | Seletor | `src/components/SeletorCor.tsx` (novo) | três controles (matiz, saturação, brilho) e o código |
-| Abertura | `index.html` | aplica `koda.cores` antes do primeiro desenho |
-| Sistema | `src-tauri/src/lib.rs`, `src-tauri/capabilities/` | barra de título no tema certo; no Linux, leitura do tema pelo portal se o WebKitGTK não informar |
+| Abertura | `index.html` | aplica `koda.tema` antes do primeiro desenho |
+| Sistema | `src/tema.ts`, `src-tauri/capabilities/` | barra de título no tema certo; o Tauri informa e acompanha o tema do sistema (no Linux, pelo portal) |
 | Celular | `src-tauri/src/celular/` | `/tema.css`, montado com as cores enviadas pelo app |
 
 ## Decisões
@@ -93,7 +93,7 @@ Este PR traz só os documentos.
 
 | Risco | Tratamento |
 |---|---|
-| WebKitGTK não informar ou não acompanhar o tema do sistema | conferir no começo do PR 2; alternativa: portal do sistema por `zbus` |
+| WebKitGTK não informar ou não acompanhar o tema do sistema | conferido: o Tauri lê o portal e avisa quando muda, sem código nosso |
 | Cor fixa esquecida | teste que falha se `App.css` tiver cor escrita fora do bloco de variáveis; no PR 1, vale para o verde da marca |
 | Visual padrão mudar sem querer | captura das mesmas telas antes e depois, comparadas ponto a ponto |
 | Regras repetidas no fim do `App.css` valerem no lugar das primeiras | conferir a cor final na tela, não só no arquivo |

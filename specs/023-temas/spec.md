@@ -70,7 +70,8 @@ Teste: trocar a cor no computador, recarregar a página no celular e ver a cor n
 - Quem já usa Menta, Âmbar ou Lilás continua com a sua cor depois de atualizar.
 - Destaque vermelho ou âmbar: erro, permissão e **Sem travas** ainda se distinguem por ícone e texto.
 - Configuração guardada estragada ou de outra versão: o Koda abre no padrão, sem travar.
-- Sistema que não informa se está claro ou escuro: vale o escuro.
+- Sistema que não informa se está claro ou escuro: em **Igual ao sistema** vale o claro, porque o GNOME não
+  anuncia nada quando está no claro. O padrão continua sendo **Escuro**.
 - Programas do terminal que usam cores próprias: o Koda não mexe nelas.
 
 ## Requisitos

@@ -4,6 +4,15 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Koda</title>
+    <script>
+      // Fundo certo antes do primeiro desenho; o resto vem de src/tema.ts (specs/023).
+      (function () {
+        var t = localStorage.getItem("koda.tema");
+        if (t === "claro" || (t === "sistema" && matchMedia("(prefers-color-scheme: light)").matches)) {
+          document.documentElement.dataset.tema = "claro";
+        }
+      })();
+    </script>
     <link rel="icon" type="image/svg+xml" href="/koda.svg" />
   </head>
 
