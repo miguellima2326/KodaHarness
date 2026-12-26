@@ -2,7 +2,7 @@ import { emit } from "@tauri-apps/api/event";
 import { useRodando } from "../rodando";
 import { ROTULO, precisaDeVoce, type LinhaPainel } from "../painel-logic";
 import { EngineBadge } from "./EngineBadge";
-import "../settings"; // aplica a cor de destaque nesta janela também
+import "../settings"; // aplica as cores escolhidas nesta janela também
 import "../App.css";
 
 /** Janela flutuante: o que está rodando agora, com aprovação (specs/013, História 7). */

@@ -4,6 +4,8 @@ import type { PrefsAviso } from "./notify-logic";
 import type { Preparacao } from "./worktree-logic";
 import type { Maquina } from "./remote";
 import type { Canal } from "./atualizacao-logic";
+import { APARENCIA_PADRAO, lerAparencia, type Aparencia } from "./tema-logic";
+import { aplicar, avisarJanelas } from "./tema";
 
 export interface EngineSettings {
   enabled: boolean;
@@ -12,8 +14,6 @@ export interface EngineSettings {
   defaultModel: string;
   defaultMode: string;
 }
-
-export type Accent = "limao" | "menta" | "ambar" | "lilas";
 
 export interface Settings {
   defaultEngine: EngineId;
@@ -30,7 +30,10 @@ export interface Settings {
   copiarAoSelecionar?: boolean;
   /** Atualização do Koda (specs/021). Ausente = canal Estável, procurando sozinho. */
   atualizacao?: { canal?: Canal; automatica?: boolean };
-  accent: Accent;
+  /** Cores escolhidas (specs/023). */
+  aparencia: Aparencia;
+  /** A cor de antes da 023; fica guardada para quem voltar de versão. */
+  accent?: string;
   engines: Record<EngineId, EngineSettings>;
   machines: Maquina[];
 }
@@ -40,7 +43,7 @@ const DEFAULTS: Settings = {
   defaultDir: "",
   notifications: true,
   showThinking: true,
-  accent: "limao",
+  aparencia: APARENCIA_PADRAO,
   machines: [],
   engines: {
     claude: { enabled: true, program: "claude", env: "", defaultModel: "default", defaultMode: "auto" },
@@ -58,21 +61,23 @@ function load(): Settings {
     const engines = { ...DEFAULTS.engines };
     for (const k of Object.keys(engines) as EngineId[])
       engines[k] = { ...DEFAULTS.engines[k], ...(raw.engines?.[k] ?? {}) };
-    return { ...DEFAULTS, ...raw, engines };
+    return { ...DEFAULTS, ...raw, engines, aparencia: lerAparencia(raw.aparencia, raw.accent) };
   } catch {
     return DEFAULTS;
   }
 }
 
 let current = load();
+aplicar(current.aparencia);
 const subs = new Set<() => void>();
 
 export const getSettings = () => current;
 
 export function updateSettings(fn: (s: Settings) => Settings) {
+  const antes = current.aparencia;
   current = fn(current);
   localStorage.setItem(KEY, JSON.stringify(current));
-  applyAccent(current.accent);
+  if (current.aparencia !== antes) { aplicar(current.aparencia); avisarJanelas(current.aparencia); }
   subs.forEach((f) => f());
 }
 
@@ -95,24 +100,6 @@ export function parseEnv(text: string, home: string): Record<string, string> {
   }
   return env;
 }
-
-/* ---------- cor de destaque (sólida e fosca) ---------- */
-export const ACCENTS: Record<Accent, { label: string; a: string; a2: string; solid: string }> = {
-  limao: { label: "Limão (Koda)", a: "#b6f23c", a2: "#cdf77a", solid: "#b6f23c" },
-  menta: { label: "Menta", a: "#7fe0b8", a2: "#a8ecd0", solid: "#7fe0b8" },
-  ambar: { label: "Âmbar", a: "#f2c25c", a2: "#f6d48a", solid: "#f2c25c" },
-  lilas: { label: "Lilás", a: "#c3a6f0", a2: "#d7c4f5", solid: "#c3a6f0" },
-};
-
-export function applyAccent(id: Accent) {
-  const c = ACCENTS[id] ?? ACCENTS.limao;
-  const r = document.documentElement.style;
-  r.setProperty("--accent", c.a);
-  r.setProperty("--accent-2", c.a2);
-  r.setProperty("--grad", c.solid);
-  r.setProperty("--grad-soft", `${c.a}12`);
-}
-applyAccent(current.accent);
 
 /* ---------- cache de comandos "/" por motor ---------- */
 export function cachedCommands(engine: EngineId) {
