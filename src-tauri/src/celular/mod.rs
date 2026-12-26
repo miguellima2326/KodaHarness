@@ -158,6 +158,12 @@ pub fn celular_publicar(app: AppHandle, c: State<Celular>, lista: Value, convers
     com_nucleo(&app, &c, |n| n.publicar(lista, conversas))
 }
 
+/// Cores que a página do celular usa (specs/023).
+#[tauri::command]
+pub fn celular_cores(app: AppHandle, c: State<Celular>, tema: String, escuro: HashMap<String, String>, claro: HashMap<String, String>) -> Result<(), String> {
+    com_nucleo(&app, &c, |n| n.vestir(&tema, &escuro, &claro))
+}
+
 #[tauri::command]
 pub fn celular_resultado(app: AppHandle, c: State<Celular>, id: String, erro: Option<String>) -> Result<(), String> {
     com_nucleo(&app, &c, |n| n.resultado(&id, erro))

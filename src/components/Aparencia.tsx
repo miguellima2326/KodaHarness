@@ -1,7 +1,8 @@
-import { useRef, useState } from "react";
+import { useRef, useState, useSyncExternalStore } from "react";
 import { Check, Monitor, Moon, Pipette, Sun } from "lucide-react";
 import { updateSettings, useSettings } from "../settings";
-import { APARENCIA_PADRAO, PRONTAS, codigoDa, textoSobre, type Aparencia, type CorPronta, type Tema } from "../tema-logic";
+import { aoMudarCores, modoAtual } from "../tema";
+import { APARENCIA_PADRAO, PRONTAS, TONS, codigoDa, textoSobre, tomDe, tonsDo, type Aparencia, type CorPronta, type Tema } from "../tema-logic";
 import { Row } from "./Settings";
 import { SeletorCor } from "./SeletorCor";
 
@@ -13,7 +14,11 @@ const TEMAS: { id: Tema; nome: string; Icone: typeof Sun }[] = [
 
 /** Configurações → Aparência (specs/023). */
 export function AparenciaPrefs() {
-  const { cor, tema } = useSettings().aparencia;
+  const aparencia = useSettings().aparencia;
+  const { cor, tema } = aparencia;
+  // "Igual ao sistema" pode trocar de modo com esta tela aberta.
+  const modo = useSyncExternalStore(aoMudarCores, modoAtual);
+  const padrao = (Object.keys(APARENCIA_PADRAO) as (keyof Aparencia)[]).every((k) => aparencia[k] === APARENCIA_PADRAO[k]);
   const [aberto, setAberto] = useState(false);
   const outra = useRef<HTMLButtonElement>(null);
   const propria = !(cor in PRONTAS);
@@ -30,6 +35,19 @@ export function AparenciaPrefs() {
               <Icone size={13} /> {nome}
             </button>
           ))}
+        </div>
+      </Row>
+      <Row title="Tom do fundo" hint="O tema claro e o escuro guardam cada um o seu.">
+        <div className="notif-chips" role="group" aria-label="Tom do fundo">
+          {tonsDo(modo).map((t) => {
+            const on = tomDe(aparencia, modo) === t;
+            return (
+              <button key={t} className={`chip tema-op ${on ? "on" : ""}`} aria-pressed={on}
+                onClick={() => { setAberto(false); mudar({ [modo === "claro" ? "tomClaro" : "tomEscuro"]: t }); }}>
+                <span className="tom-amostra" style={{ background: TONS[t].fundos[0] }} /> {TONS[t].nome}
+              </button>
+            );
+          })}
         </div>
       </Row>
       <Row title="Cor de destaque" hint="Vale no app inteiro. Avisos de permissão, erros e Sem travas mantêm as cores deles.">
@@ -49,8 +67,8 @@ export function AparenciaPrefs() {
         </div>
       </Row>
       {aberto && <SeletorCor inicial={codigoDa(cor)} onUsar={(c) => { guardar(c); fechar(); }} onCancelar={fechar} />}
-      <Row title="Voltar ao padrão" hint="Traz de volta o tema escuro e o verde-limão do Koda.">
-        <button className="btn sm" disabled={cor === APARENCIA_PADRAO.cor && tema === APARENCIA_PADRAO.tema} onClick={() => { setAberto(false); mudar(APARENCIA_PADRAO); }}>Voltar ao padrão</button>
+      <Row title="Voltar ao padrão" hint="Traz de volta o escuro, o Grafite e o verde-limão do Koda.">
+        <button className="btn sm" disabled={padrao} onClick={() => { setAberto(false); mudar(APARENCIA_PADRAO); }}>Voltar ao padrão</button>
       </Row>
     </>
   );

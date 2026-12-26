@@ -7,6 +7,8 @@ import { listarComparacoes } from "./comparar";
 import { getSettings } from "./settings";
 import { adapterOf, modelOptions, modeOptions } from "./engines";
 import { remoteDe } from "./remote";
+import { aoMudarCores, aparenciaAtual, variaveisDoTom } from "./tema";
+import { cores, coresDoCelular, tomDe, type Modo } from "./tema-logic";
 import type { Session } from "./types";
 
 export type EstadoCelular = {
@@ -52,6 +54,13 @@ function lista(sessoes: Session[]) {
   }, extras);
 }
 
+/** A página usa as cores do app; em "Igual ao sistema", as duas versões vão e o celular escolhe. */
+function enviarCores() {
+  const a = aparenciaAtual();
+  const de = (modo: Modo) => { const tom = tomDe(a, modo); return coresDoCelular(variaveisDoTom(tom, modo), cores(a, tom), tom); };
+  invoke("celular_cores", { tema: a.tema, escuro: de("escuro"), claro: de("claro") }).catch(() => {});
+}
+
 export function usePonteCelular(a: {
   /** Sessões como a barra lateral mostra (com nomes dados à mão). */
   sessoes: Session[];
@@ -65,6 +74,8 @@ export function usePonteCelular(a: {
 }) {
   const ref = useRef(a);
   ref.current = a;
+
+  useEffect(() => { enviarCores(); return aoMudarCores(enviarCores); }, []);
 
   useEffect(() => {
     let publicado = "";

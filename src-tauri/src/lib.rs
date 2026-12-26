@@ -87,6 +87,7 @@ pub fn run() {
             celular::celular_remover,
             celular::celular_publicar,
             celular::celular_resultado,
+            celular::celular_cores,
         ])
         // Fechou a janela principal: o ícone e o painel flutuantes não ficam sozinhos (specs/013).
         .on_window_event(|w, e| {

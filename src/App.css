@@ -185,6 +185,82 @@
   color-scheme: light;
 }
 
+/* Outros tons de fundo (specs/023): só o que muda em relação ao Grafite ou ao Branco. */
+:root[data-tom="preto"] {
+  --bg: #000000;
+  --panel: #0b0b0d;
+  --panel-2: #141417;
+  --panel-3: #1d1d21;
+  --line: #222226;
+  --line-2: #37373d;
+  --faint: #868890;
+  --menu: #101013;
+  --codigo-linha: #1f1f24;
+  --codigo-fundo: #060607;
+  --codigo-bloco: #060607;
+  --hl-coment: #858791;
+  --linha-num: #7d7f88;
+  --linha-num-add: #6fa387;
+  --linha-num-del: #b98490;
+}
+:root[data-tom="azulado"] {
+  --bg: #0f141c;
+  --panel: #141a24;
+  --panel-2: #1a212d;
+  --panel-3: #222b39;
+  --line: #252e3c;
+  --line-2: #364254;
+  --muted: #9ea8b8;
+  --faint: #8d98a9;
+  --menu: #18202c;
+  --codigo-linha: #222b39;
+  --codigo-fundo: #0b1017;
+  --codigo-bloco: #0c1119;
+  --hl-coment: #8792a3;
+  --linha-num: #7e899a;
+  --linha-num-add: #6fa387;
+  --linha-num-del: #b98490;
+}
+:root[data-tom="cinza"] {
+  --bg: #e8e9ed;
+  --panel: #f3f4f6;
+  --panel-2: #e6e7eb;
+  --panel-3: #dddfe4;
+  --line: #d6d8de;
+  --line-2: #bcbfc9;
+  --muted: #4d505a;
+  --faint: #5a5d67;
+  --menu: #fafafb;
+  --codigo-linha: #dfe1e6;
+  --codigo-fundo: #eaebef;
+  --codigo-bloco: #ecedf1;
+  --red: #ad2234;
+  --amber: #774d00;
+  --falha: #b4212a;
+  --hl-texto: #2f6222;
+  --hl-numero: #834800;
+  --hl-meta: #575a64;
+}
+:root[data-tom="creme"] {
+  --bg: #f8f5ea;
+  --panel: #fefcf4;
+  --panel-2: #f3efe0;
+  --panel-3: #e9e4d1;
+  --line: #e6e1cf;
+  --line-2: #cdc7b1;
+  --text: #1f1e18;
+  --muted: #565445;
+  --faint: #625f4e;
+  --menu: #fffdf7;
+  --codigo-linha: #ece7d6;
+  --codigo-fundo: #f4f0e2;
+  --codigo-bloco: #f5f2e6;
+  --amber: #7c5000;
+  --hl-texto: #336826;
+  --hl-numero: #8a4c00;
+  --hl-meta: #5a5c62;
+}
+
 * { box-sizing: border-box; }
 html, body, #root { margin: 0; height: 100%; overflow: hidden; }
 button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer; }
@@ -1545,3 +1621,4 @@ button.link { color: var(--accent-txt); text-decoration: underline; padding: 0; 
 .cor-botoes { display: flex; gap: 8px; }
 .tema-op { display: inline-flex; align-items: center; gap: 6px; }
 :root[data-tema="claro"] ::placeholder { color: var(--faint); opacity: 1; }
+.tom-amostra { width: 12px; height: 12px; border-radius: 50%; box-shadow: 0 0 0 1px var(--borda-foco); }

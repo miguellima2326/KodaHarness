@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { cores, deHsv, lerCodigo, paraHsv, type Hsv } from "../tema-logic";
-import { fimDaPrevia, modoAtual, previa } from "../tema";
+import { fimDaPrevia, modoAtual, previa, tomAtual } from "../tema";
 import { KodaFace } from "./KodaFace";
 
 const EIXOS: { id: keyof Hsv; nome: string; max: number; unidade: string }[] = [
@@ -24,7 +24,7 @@ export function SeletorCor({ inicial, onUsar, onCancelar }: { inicial: string; o
   const caixa = useRef<HTMLDivElement>(null);
   const invalido = !lerCodigo(codigo);
   const modo = modoAtual();
-  const c = cores({ cor }, modo);
+  const c = cores({ cor }, tomAtual());
 
   useEffect(() => { previa(cor); }, [cor]);
   // Sair da tela sem confirmar também devolve a cor anterior.

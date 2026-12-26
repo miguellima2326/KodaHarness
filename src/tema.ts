@@ -1,7 +1,7 @@
 // Aplica as cores escolhidas nesta janela e avisa as outras (specs/023). As contas ficam em tema-logic.ts.
 import { emit, listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { cores, variaveis, type Aparencia, type Cores, type Modo } from "./tema-logic";
+import { cores, tomDe, variaveis, type Aparencia, type Cores, type Modo, type Tom } from "./tema-logic";
 
 let guardada: Aparencia;
 let atuais: Cores;
@@ -9,14 +9,18 @@ let sistema: Modo = matchMedia("(prefers-color-scheme: light)").matches ? "claro
 const ouvintes = new Set<() => void>();
 export const coresAtuais = () => atuais;
 export const modoAtual = () => modoDe(guardada);
+export const tomAtual = () => tomDe(guardada, modoAtual());
+export const aparenciaAtual = () => guardada;
 const modoDe = (a: Aparencia): Modo => (a.tema === "sistema" ? sistema : a.tema);
 /** Para o que não lê variável do CSS, como o terminal. */
 export function aoMudarCores(f: () => void) { ouvintes.add(f); return () => { ouvintes.delete(f); }; }
 
 function pintar(a: Aparencia) {
   const raiz = document.documentElement;
-  const c = cores(a, modoDe(a));
+  const tom = tomDe(a, modoDe(a));
+  const c = cores(a, tom);
   raiz.dataset.tema = modoDe(a);
+  raiz.dataset.tom = tom;
   for (const [nome, valor] of Object.entries(variaveis(c))) raiz.style.setProperty(nome, valor);
   return c;
 }
@@ -33,7 +37,9 @@ const temaDaJanela = (a: Aparencia) => (a.tema === "sistema" ? null : a.tema ===
 export function aplicar(a: Aparencia) {
   const mudou = guardada?.tema !== a.tema;
   guardada = a;
-  localStorage.setItem("koda.tema", a.tema); // lido pelo index.html
+  // Lidos pelo index.html, antes do primeiro desenho.
+  localStorage.setItem("koda.tema", a.tema);
+  localStorage.setItem("koda.tons", `${a.tomEscuro},${a.tomClaro}`);
   repintar();
   if (mudou) acertarJanela().catch(() => {});
 }
@@ -72,3 +78,13 @@ export function fimDaPrevia() {
 /** Painel e bolha abertos mudam junto com a janela principal. */
 export const avisarJanelas = (a: Aparencia) => { emit("aparencia", a).catch(() => {}); };
 export const ouvirJanelas = () => { listen<Aparencia>("aparencia", (e) => aplicar(e.payload)).catch(() => {}); };
+
+/** Variáveis de um tom que pode não ser o da tela, lidas das regras do App.css. */
+export function variaveisDoTom(tom: Tom, modo: Modo): Record<string, string> {
+  const v: Record<string, string> = {};
+  const valem = [":root", `:root[data-tema="${modo}"]`, `:root[data-tom="${tom}"]`];
+  for (const folha of document.styleSheets) for (const r of folha.cssRules)
+    if (r instanceof CSSStyleRule && valem.includes(r.selectorText))
+      for (const nome of r.style) if (nome.startsWith("--")) v[nome] = r.style.getPropertyValue(nome).trim();
+  return v;
+}
