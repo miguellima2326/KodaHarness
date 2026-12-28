@@ -6,7 +6,7 @@ export type ComoAplicar =
   /** Só vale em processo novo: reinicia antes da próxima mensagem. */
   | "reiniciar";
 
-export function comoAplicar(a: { restartOnOptionChange: boolean; modoAoVivo?: boolean }, chave: "model" | "permissionMode", valor: string): ComoAplicar {
+export function comoAplicar(a: { restartOnOptionChange: boolean; modoAoVivo?: boolean }, chave: "model" | "permissionMode" | "effort", valor: string): ComoAplicar {
   if (!a.restartOnOptionChange) return "na-hora";
   // O Claude só liga o "Sem travas" em processo iniciado assim.
   return a.modoAoVivo && chave === "permissionMode" && valor !== "bypassPermissions" ? "na-hora" : "reiniciar";

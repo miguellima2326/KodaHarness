@@ -63,6 +63,8 @@ export interface Session {
   /** Modelo ou modo mudou e o processo atual não sabe: reinicia antes da próxima mensagem. */
   reiniciar?: boolean;
   model: string;
+  /** Effort do Claude (--effort). Vazio = padrão do Claude Code. */
+  effort?: string;
   permissionMode: string;
   unread: boolean;
   fila?: NaFila[];
