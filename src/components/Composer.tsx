@@ -115,10 +115,13 @@ export function Composer({
     });
   };
 
-  const all: SlashCommand[] = useMemo(
-    () => s.commands ?? cachedCommands(s.engine) ?? [],
-    [s.commands, s.engine],
-  );
+  const all: SlashCommand[] = useMemo(() => {
+    const base: SlashCommand[] = s.commands ?? cachedCommands(s.engine) ?? [];
+    // /effort é do Koda (tratado no envio): entra no menu mesmo que o Claude não o liste.
+    return s.engine === "claude"
+      ? [...base.filter((c: SlashCommand) => c.name !== "effort"), { name: "effort", description: "Quanto o Claude raciocina nesta sessão", hint: "low | medium | high | xhigh | max | padrao" }]
+      : base;
+  }, [s.commands, s.engine]);
   const slash = /^\/(\S*)$/.exec(text);
   const matches = useMemo(() => {
     if (!slash || dismissed) return [];

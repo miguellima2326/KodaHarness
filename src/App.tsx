@@ -26,6 +26,7 @@ import { Sidebar, projectName } from "./components/Sidebar";
 import { MessageItem, Markdown, GrupoDeAcoes } from "./components/Message";
 import { agrupar } from "./acoes-logic";
 import { comoAplicar } from "./opcao-logic";
+import { lerComandoEffort, mensagemEffort } from "./effort-logic";
 import { NewProject } from "./components/NewProject";
 import { Composer } from "./components/Composer";
 import { CelularAvisos } from "./components/Celular";
@@ -452,6 +453,19 @@ export default function App() {
   const enviarRascunho = useCallback((id: string, r: Rascunho): string | void => {
     const s = store.current.get(id)!;
     const adapter = adapterOf(s.engine);
+    // /effort não vai ao Claude: muda o nível da sessão (vale no próximo processo, como o modelo).
+    const comando = lerComandoEffort(r.texto);
+    if (comando) {
+      if ("erro" in comando) return comando.erro;
+      if (s.engine !== "claude") return "O effort só existe nas sessões do Claude.";
+      patch(id, (x) => ({
+        ...x,
+        effort: comando.nivel ?? undefined,
+        reiniciar: x.live ? true : x.reiniciar,
+        items: [...x.items, { kind: "notice", tone: "info", text: mensagemEffort(comando.nivel) }],
+      }));
+      return;
+    }
     const remota = !!remoteDe(s.cwd).remote;
     if (remota && r.anexos.some((a) => a.tipo !== "imagem" || !adapter.imagens))
       return "Sessão em máquina remota: os arquivos deste computador não existem lá. Só imagens no Claude.";

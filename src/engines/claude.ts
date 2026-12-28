@@ -96,6 +96,7 @@ export const claude: Adapter = {
     if (!separar(s.cwd).machineId) args.push("--prompt-suggestions", "true");
     if (s.remoteId) args.push("--resume", s.remoteId);
     if (s.model && s.model !== "default") args.push("--model", s.model);
+    if (s.effort) args.push("--effort", s.effort);
     const mode = s.permissionMode === "manual" ? "default" : s.permissionMode;
     if (mode) args.push("--permission-mode", mode);
     return { program: cfg.program || "claude", args };
