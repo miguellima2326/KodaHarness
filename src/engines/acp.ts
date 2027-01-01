@@ -5,6 +5,7 @@ import { cacheCommands, cacheModels, cachedModels } from "../settings";
 import { separar } from "../remote-logic";
 import { endTurn, flush, makePatch, textOf, type Adapter, type Ctx, type Effects } from "./base";
 import { parou, ritmoAcp, velocidadeDoTurno } from "../ritmo-logic";
+import { fecharPedidos } from "../fila-logic";
 import { motivoDoErro } from "../erro-acp-logic";
 
 /**
@@ -141,6 +142,10 @@ export function makeAcp(o: {
 
     interrupt(s, ctx) {
       if (!s.remoteId) return "kill";
+      // O protocolo pede resposta "cancelado" a cada permissão em aberto.
+      for (const i of s.items) if (i.kind === "permission" && !i.resolved)
+        ctx.write({ jsonrpc: "2.0", id: JSON.parse(i.requestId), result: { outcome: { outcome: "cancelled" } } });
+      ctx.patch((x) => ({ ...x, items: fecharPedidos(x.items) }));
       ctx.write({ jsonrpc: "2.0", method: "session/cancel", params: { sessionId: s.remoteId } });
     },
 
@@ -195,6 +200,7 @@ export function makeAcp(o: {
           }
           case "prompt":
             s = { ...s, gasto: comVelocidade(promptAcp(s.gasto, res.usage), velocidadeDoTurno(s.ritmo, res.usage?.outputTokens)) };
+            if (res.stopReason === "cancelled") { const f = flush(s); s = { ...f, items: [...f.items, { kind: "notice", tone: "info", text: "Interrompido." }] }; }
             return endTurn(s, fx, res.stopReason === "refusal" ? "O agente recusou o pedido." : undefined);
         }
         return s;

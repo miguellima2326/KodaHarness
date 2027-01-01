@@ -41,6 +41,10 @@ export interface NaFila {
   resumo?: string;
   imagens: { mime: string; dados: string }[];
   anexos: AnexoEnviado[];
+  /** Já está com o agente, que a lê na próxima pausa (specs/028). */
+  entregue?: boolean;
+  /** "Enviar agora": o agente foi interrompido por ela. */
+  agora?: boolean;
 }
 
 export type Status = "idle" | "running" | "waiting";
@@ -68,6 +72,10 @@ export interface Session {
   permissionMode: string;
   unread: boolean;
   fila?: NaFila[];
+  /** O agente aceita mensagem no meio do trabalho e avisa quando a lê (specs/028). */
+  filaAoVivo?: boolean;
+  /** O turno acabou, mas o agente já tem outra mensagem para ler. */
+  entreTurnos?: boolean;
   /** Próxima mensagem prevista pelo agente (specs/015). */
   sugestao?: string;
   /** Resumo de onde a conversa parou, para quem volta (specs/026). */

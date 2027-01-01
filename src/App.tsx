@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { emit, listen } from "@tauri-apps/api/event";
-import { Power, FolderOpen, GitBranch, Plus, SquareTerminal, GitCompareArrows, X, Server, Play, Square, Wrench, ExternalLink, Loader2, Check, AlertCircle, Columns3, Clock, Pencil } from "lucide-react";
+import { Power, FolderOpen, GitBranch, Plus, SquareTerminal, GitCompareArrows, X, Server, Play, Square, Wrench, ExternalLink, Loader2, Check, AlertCircle, Columns3, Clock, Pencil, Zap } from "lucide-react";
 import { TerminalPane, closeTerminal, rodarNoTerminal } from "./components/Terminal";
 import { TerminalMaquina, type TermMaquina } from "./components/TerminalMaquina";
 import { proximoNumero } from "./sidebar-logic";
@@ -33,6 +33,7 @@ import { NewProject } from "./components/NewProject";
 import { Composer } from "./components/Composer";
 import { AvisoRetorno } from "./components/AvisoRetorno";
 import { devePedirRecap } from "./retorno-logic";
+import { adiantar, devolver, editavel, proximaParaEntregar, temEntregue, tirar } from "./fila-logic";
 import { CelularAvisos } from "./components/Celular";
 import { usePonteCelular } from "./celular";
 import { NewSession, type NewSessionOpts } from "./components/NewSession";
@@ -283,6 +284,7 @@ export default function App() {
   }, [commit]);
 
   const proximaRef = useRef<(id: string) => void>(() => {});
+  const entregarFilaRef = useRef<(id: string) => void>(() => {});
 
   // Eventos dos processos.
   useEffect(() => {
@@ -313,7 +315,8 @@ export default function App() {
         adapter.onExit?.(s);
         const errs = stderr.current.get(localId) ?? [];
         stderr.current.delete(localId);
-        const crashed = data.code !== 0 && data.code != null;
+        const agora = !!s.fila?.some((m) => m.agora); // parado pelo "enviar agora": não é erro
+        const crashed = !agora && data.code !== 0 && data.code != null;
         const maq = rotuloDaPasta(s.cwd);
         if (maq && (data.code === 255 || data.code === 97)) {
           // ssh sai com 255 quando a conexão cai ou não abre; 97 = pasta não existe lá (research §3).
@@ -321,19 +324,20 @@ export default function App() {
             ? `A pasta desta sessão não existe mais em ${maq}.`
             : `Conexão perdida com ${maq}${errs.length ? `: ${tipoDoErro(errs.join("\n")).mensagem}` : "."} Envie uma mensagem para reconectar e continuar de onde parou.`;
           const ativa = s.status !== "idle";
-          patch(localId, (x) => ({ ...x, live: false, status: "idle", recapPedido: undefined, streaming: "", thinkBuf: "", items: [...x.items, { kind: "notice", tone: "error", text: texto }] }));
+          patch(localId, (x) => ({ ...x, live: false, status: "idle", recapPedido: undefined, entreTurnos: undefined, fila: devolver(x.fila, () => crypto.randomUUID()), streaming: "", thinkBuf: "", items: [...x.items, { kind: "notice", tone: "error", text: texto }] }));
           if (ativa) notify(localId, data.code === 97 ? { kind: "error", text: texto } : { kind: "connection" });
           save(localId);
           return;
         }
         if (crashed && s.status !== "idle") notify(localId, { kind: "error", text: `${adapter.label} encerrou${errs.length ? ": " + errs.slice(-2).join(" ") : ""}` });
         patch(localId, (x) => ({
-          ...x, live: false, status: "idle", recapPedido: undefined, streaming: "", thinkBuf: "",
-          items: crashed || (x.status !== "idle" && errs.length)
+          ...x, live: false, status: "idle", recapPedido: undefined, entreTurnos: undefined, fila: devolver(x.fila, () => crypto.randomUUID()), streaming: "", thinkBuf: "",
+          items: crashed || (!agora && x.status !== "idle" && errs.length)
             ? [...x.items, { kind: "notice", tone: "error", text: `${adapter.label} encerrou${data.code != null ? ` (código ${data.code})` : ""}${errs.length ? ":\n" + errs.slice(-8).join("\n") : ""}` }]
             : x.items,
         }));
         save(localId);
+        if (agora) setTimeout(() => proximaRef.current(localId), 50);
         return;
       }
       const fx: Effects = {};
@@ -343,6 +347,7 @@ export default function App() {
         const fora = selectedRef.current !== localId || !document.hasFocus() || viewRef.current !== "chat";
         return fx.turnEnded && fora ? { ...next, unread: true } : next;
       });
+      entregarFilaRef.current(localId);
       if (fx.usage) guardarUso(adapter.id, fx.usage);
       const depois = store.current.get(localId);
       if (depois?.gasto && depois.gasto !== gastoAntes) guardarGasto(depois, gastoAntes, separar(depois.cwd).path);
@@ -426,7 +431,7 @@ export default function App() {
   }, [patch, ctxFor]);
 
   /** Entrega o texto ao agente (a mensagem já está na tela). */
-  const entregar = useCallback(async (id: string, text: string, imagens?: NaFila["imagens"]) => {
+  const entregar = useCallback(async (id: string, text: string, imagens?: NaFila["imagens"], msg?: string) => {
     patch(id, (x) => ({ ...x, status: "running", ritmo: undefined, updatedMs: Date.now(), turnStartMs: Date.now() }));
     try {
       const antes = store.current.get(id)!;
@@ -437,7 +442,7 @@ export default function App() {
       }
       if (!store.current.get(id)!.live) await start(id);
       const s = store.current.get(id)!;
-      adapterOf(s.engine).send(s, text, ctxFor(id), imagens);
+      adapterOf(s.engine).send(s, text, ctxFor(id), imagens, msg);
       save(id);
     } catch (e) {
       patch(id, (x) => ({ ...x, status: "idle", items: [...x.items, { kind: "notice", tone: "error", text: String(e) }] }));
@@ -458,22 +463,36 @@ export default function App() {
       prep: esperando && x.prep ? { ...x.prep, fila: [...(x.prep.fila ?? []), m.enviado] } : x.prep,
     }));
     // Durante a preparação a mensagem espera (specs/006, FR-004).
-    if (!esperando) entregar(id, m.enviado, m.imagens);
+    if (!esperando) entregar(id, m.enviado, m.imagens, m.id);
   }, [patch, entregar]);
+
+  /** Passa ao agente ocupado o que ele já pode receber: ele lê na próxima pausa (specs/028). */
+  const entregarFila = useCallback((id: string) => {
+    for (;;) {
+      const s = store.current.get(id);
+      const m = s && proximaParaEntregar(s);
+      if (!s || !m) return;
+      patch(id, (x) => ({ ...x, fila: x.fila?.map((y) => (y.id === m.id ? { ...y, entregue: true } : y)) }));
+      adapterOf(s.engine).send(s, m.enviado, ctxFor(id), m.imagens, m.id);
+    }
+  }, [patch, ctxFor]);
+  entregarFilaRef.current = entregarFila;
 
   /** Com o agente ocupado a mensagem entra na fila (specs/013, História 2). */
   const enfileirarOuDespachar = useCallback((id: string, m: NaFila) => {
     const s = store.current.get(id)!;
-    if (s.status !== "idle") patch(id, (x) => ({ ...x, fila: [...(x.fila ?? []), m] }));
-    else despachar(id, m);
-  }, [patch, despachar]);
+    if (s.status === "idle") { despachar(id, m); return; }
+    patch(id, (x) => ({ ...x, fila: [...(x.fila ?? []), m] }));
+    entregarFila(id);
+  }, [patch, despachar, entregarFila]);
 
   const send = useCallback((id: string, text: string, resumo?: string) => {
     enfileirarOuDespachar(id, { id: crypto.randomUUID(), mostrado: text, enviado: text, resumo, imagens: [], anexos: [] });
   }, [enfileirarOuDespachar]);
 
+  const agoraRef = useRef<(id: string, msg?: string) => void>(() => {});
   /** Mensagem vinda da caixa: anexos e textos colados. Devolve o motivo se não der para enviar. */
-  const enviarRascunho = useCallback((id: string, r: Rascunho): string | void => {
+  const enviarRascunho = useCallback((id: string, r: Rascunho, agora?: boolean): string | void => {
     const s = store.current.get(id)!;
     const adapter = adapterOf(s.engine);
     // /effort não vai ao Claude: muda o nível da sessão (vale no próximo processo, como o modelo).
@@ -504,6 +523,7 @@ export default function App() {
         nome: a.nome, tipo: a.tipo, miniatura: a.dados && a.mime ? await miniatura(a.mime, a.dados) : undefined,
       })));
       enfileirarOuDespachar(id, { id: idMsg, mostrado: m.mostrado, enviado: m.enviado, imagens: m.imagens, anexos: vistos });
+      if (agora) agoraRef.current(id, idMsg);
     };
     montar().catch((e) => patch(id, (x) => ({ ...x, items: [...x.items, { kind: "notice", tone: "error", text: `Não consegui enviar: ${e}` }] })));
   }, [enfileirarOuDespachar, patch]);
@@ -540,14 +560,17 @@ export default function App() {
   };
 
   const tirarDaFila = useCallback((id: string, msg: string) => {
-    patch(id, (x) => ({ ...x, fila: x.fila?.filter((m) => m.id !== msg) }));
-  }, [patch]);
+    const s = store.current.get(id);
+    // Já está com o agente: ela sai quando ele confirmar que não a leu.
+    if (s?.live && s.fila?.some((m) => m.id === msg && m.entregue)) adapterOf(s.engine).cancelarMensagem?.(s, msg, ctxFor(id));
+    else patch(id, (x) => tirar(x, msg));
+  }, [patch, ctxFor]);
 
   /** Manda a próxima da fila, se o agente estiver livre. */
   const proximaDaFila = useCallback((id: string) => {
     const s = store.current.get(id);
     const m = s?.fila?.[0];
-    if (!s || !m || s.status !== "idle") return;
+    if (!s || !m || s.status !== "idle" || temEntregue(s)) return;
     patch(id, (x) => ({ ...x, fila: x.fila?.slice(1) }));
     despachar(id, m);
   }, [patch, despachar]);
@@ -694,6 +717,17 @@ export default function App() {
     if (!s?.live) return;
     if (adapterOf(s.engine).interrupt(s, ctxFor(id)) === "kill") invoke("stop_process", { localId: id });
   }, [ctxFor]);
+
+  /** "Enviar agora" (Ctrl+Enter): para o que o agente está fazendo e ele já segue com a mensagem (specs/028). */
+  const enviarAgora = useCallback((id: string, msg?: string) => {
+    const alvo = msg ?? store.current.get(id)?.fila?.[0]?.id;
+    const s = store.current.get(id);
+    if (!s || !alvo || !s.fila?.some((m) => m.id === alvo)) return; // livre, já foi direto
+    patch(id, (x) => ({ ...x, fila: adiantar(x.fila, alvo) }));
+    if (s.status === "idle") proximaRef.current(id);
+    else interrupt(id);
+  }, [patch, interrupt]);
+  agoraRef.current = enviarAgora;
 
   /** Encerrar tira a sessão de Ativas e também da tela; a conversa continua no projeto, para retomar. */
   const encerrar = useCallback(async (id: string) => {
@@ -864,7 +898,8 @@ export default function App() {
           <Chat
             key={current.localId} s={current} alteracoes={alteracoes} compacto={compacto} home={home} showThinking={settings.showThinking}
             onSend={(t) => send(current.localId, t)}
-            onEnviar={(r) => enviarRascunho(current.localId, r)}
+            onEnviar={(r, agora) => enviarRascunho(current.localId, r, agora)}
+            onAgora={(m) => enviarAgora(current.localId, m)}
             onTirarDaFila={(m) => tirarDaFila(current.localId, m)}
             onFila={() => proximaDaFila(current.localId)}
             onTarefaNova={() => tarefaNova(current.localId)}
@@ -963,7 +998,7 @@ function usePref(key: string, init: string): [string, (v: string) => void] {
 }
 
 function Chat({
-  s, home, alteracoes, compacto, showThinking, onSend, onEnviar, onTirarDaFila, onFila, onTarefaNova, onMarca, onAnswer, onInterrupt, onStop, onEncerrar, onOption, onNotice, onPreparar, onSeguir, onFecharPrep, onCancelarPrep, cmp, onVoltarCmp,
+  s, home, alteracoes, compacto, showThinking, onSend, onEnviar, onAgora, onTirarDaFila, onFila, onTarefaNova, onMarca, onAnswer, onInterrupt, onStop, onEncerrar, onOption, onNotice, onPreparar, onSeguir, onFecharPrep, onCancelarPrep, cmp, onVoltarCmp,
 }: {
   s: Session;
   home: string;
@@ -972,7 +1007,8 @@ function Chat({
   compacto: boolean;
   showThinking: boolean;
   onSend: (t: string) => void;
-  onEnviar: (r: Rascunho) => string | void;
+  onEnviar: (r: Rascunho, agora?: boolean) => string | void;
+  onAgora: (msg?: string) => void;
   onTirarDaFila: (id: string) => void;
   onFila: () => void;
   onTarefaNova: () => void;
@@ -1226,9 +1262,10 @@ function Chat({
           {s.fila?.map((m) => (
             <div key={m.id} className="msg user na-fila">
               <div className="bubble">
-                <span className="fila-tag"><Clock size={11} /> na fila</span>
+                <span className="fila-tag" title={m.entregue ? "O agente já recebeu e lê na próxima pausa, sem esperar terminar." : "Vai quando o agente terminar."}><Clock size={11} /> {m.agora ? "enviando agora" : m.entregue ? "entra na próxima pausa" : "na fila"}</span>
                 {m.resumo ?? (m.mostrado || m.anexos.map((a) => a.nome).join(", "))}
               </div>
+              {s.status !== "idle" && !m.agora && <button className="icon-btn sm" title="Enviar agora: interrompe o que o agente está fazendo (Ctrl+Enter)" onClick={() => onAgora(m.id)}><Zap size={12} /></button>}
               <button className="icon-btn sm" title="Tirar da fila" onClick={() => onTirarDaFila(m.id)}><X size={12} /></button>
             </div>
           ))}
@@ -1250,7 +1287,7 @@ function Chat({
       {prepAberta && raiz && <PrepDialog raiz={raiz} nome={projectName(raiz, home)} onClose={() => setPrepAberta(false)} onSalvo={setCfg} />}
 
       <AvisoRetorno s={s} onLimpar={onTarefaNova} />
-      <Composer s={s} onSend={onEnviar} onInterrupt={onInterrupt} onOption={onOption} />
+      <Composer s={s} onSend={onEnviar} onAgora={() => onAgora()} onPuxar={() => { const m = editavel(s.fila); if (m) onTirarDaFila(m.id); return m?.mostrado; }} onInterrupt={onInterrupt} onOption={onOption} />
 
       {showTerm === "1" && (
         <div className="term-dock" style={{ height: +termH }}>
