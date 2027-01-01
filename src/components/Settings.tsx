@@ -272,6 +272,12 @@ export function SettingsView({ home, onClose, onAgents }: { home: string; onClos
               <Row title="Copiar ao selecionar" hint="Selecionar um texto da conversa já copia, como no terminal.">
                 <Toggle on={s.copiarAoSelecionar !== false} onChange={(v) => updateSettings((x) => ({ ...x, copiarAoSelecionar: v }))} />
               </Row>
+              <Row title="Resumo ao voltar" hint="Deixa pronto um resumo de onde a conversa parou enquanto você está longe dela. Só no Claude; gasta um pouco do seu limite, no máximo uma vez por resposta.">
+                <Toggle on={s.recap !== false} onChange={(v) => updateSettings((x) => ({ ...x, recap: v }))} />
+              </Row>
+              <Row title="Aviso de tarefa nova" hint="Ao voltar a uma conversa grande, lembra que recomeçar economiza tokens.">
+                <Toggle on={s.avisoTarefaNova !== false} onChange={(v) => updateSettings((x) => ({ ...x, avisoTarefaNova: v }))} />
+              </Row>
               <Row title="Mostrar raciocínio" hint="Exibe os blocos de raciocínio (recolhidos) na conversa.">
                 <Toggle on={s.showThinking} onChange={(v) => updateSettings((x) => ({ ...x, showThinking: v }))} />
               </Row>

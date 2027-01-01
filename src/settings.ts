@@ -28,6 +28,9 @@ export interface Settings {
   showThinking: boolean;
   /** Selecionar texto na conversa já copia (specs/013). Ausente = ligado. */
   copiarAoSelecionar?: boolean;
+  /** Avisos ao voltar a uma conversa (specs/026). Ausentes = ligados. */
+  recap?: boolean;
+  avisoTarefaNova?: boolean;
   /** Atualização do Koda (specs/021). Ausente = canal Estável, procurando sozinho. */
   atualizacao?: { canal?: Canal; automatica?: boolean };
   /** Cores escolhidas (specs/023). */

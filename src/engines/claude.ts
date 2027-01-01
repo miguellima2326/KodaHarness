@@ -2,6 +2,7 @@ import { Sparkles, Gem, Scale, Zap, Hand, FilePen, Map as MapIcon, ShieldOff, Wa
 import type { Item } from "../types";
 import { separar } from "../remote-logic";
 import { comSugestao } from "../sugestao-logic";
+import { comRecap, duracaoDoCache, ehResultadoDoRecap, gastoDoRecap } from "../retorno-logic";
 import { cacheCommands, cacheModels } from "../settings";
 import { modelosClaude } from "../agents-logic";
 import { usoClaude } from "../usage-logic";
@@ -118,6 +119,11 @@ export const claude: Adapter = {
     ctx.write({ type: "user", message: { role: "user", content } });
   },
 
+  // Comando local do CLI: não vira mensagem nem turno; a resposta chega no `result`.
+  pedirRecap(_s, ctx) {
+    return ctx.write({ type: "user", message: { role: "user", content: "/recap" } });
+  },
+
   answer(_s, item, choice, ctx) {
     const decision: any = choice === "deny"
       ? { behavior: "deny", message: item.toolName === "AskUserQuestion" ? "O usuário preferiu não responder a estas perguntas." : "O usuário negou esta ação." }
@@ -132,7 +138,7 @@ export const claude: Adapter = {
   // Pede ao CLI a lista de modelos com as versões (Opus 5.6, Sonnet 5.5…) para o seletor.
   onStarted(_s, ctx) {
     // Processo novo: o custo acumulado que o Claude informa recomeça do zero (specs/008).
-    ctx.patch((x) => ({ ...x, gasto: novoProcesso(x.gasto) }));
+    ctx.patch((x) => ({ ...x, gasto: novoProcesso(x.gasto), recapPedido: undefined }));
     ctx.write({ type: "control_request", request_id: "koda-init", request: { subtype: "initialize" } });
   },
 
@@ -162,7 +168,7 @@ export const claude: Adapter = {
       case "conversation_reset":
         return {
           ...s, remoteId: msg.new_conversation_id ?? s.remoteId, path: undefined, streaming: "", thinkBuf: "",
-          gasto: undefined, sugestao: undefined, items: [{ kind: "notice", tone: "info", text: "Conversa limpa. O agente não lembra mais do que veio antes." }],
+          gasto: undefined, sugestao: undefined, recap: undefined, recapPedido: undefined, items: [{ kind: "notice", tone: "info", text: "Conversa limpa. O agente não lembra mais do que veio antes." }],
         };
       case "stream_event": {
         const ev = msg.event;
@@ -173,6 +179,8 @@ export const claude: Adapter = {
       }
       case "assistant":
         if (msg.parent_tool_use_id) return s;
+        // Resumo pedido pelo Koda (specs/026): vem inteiro no `result`, não é fala do agente.
+        if (s.recapPedido && msg.message?.model === "<synthetic>") return s;
         return { ...s, streaming: "", items: [...s.items, ...assistantBlocks(msg.message?.content)] };
       case "user": {
         const content = msg.message?.content;
@@ -215,7 +223,8 @@ export const claude: Adapter = {
       case "result": {
         const g = somarClaude(s.gasto, msg);
         if (s.assinatura) g.assinatura = true;
-        s = { ...s, gasto: g };
+        if (ehResultadoDoRecap(s, msg)) return comRecap({ ...s, gasto: gastoDoRecap(s.gasto, g) }, msg);
+        s = { ...s, gasto: g, cacheMs: duracaoDoCache(msg.usage, s.cacheMs) };
       }
         return endTurn(s, fx, msg.is_error || msg.subtype?.startsWith("error") ? msg.result || `Erro: ${msg.subtype}` : undefined);
     }

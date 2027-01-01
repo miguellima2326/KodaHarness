@@ -70,6 +70,14 @@ export interface Session {
   fila?: NaFila[];
   /** Próxima mensagem prevista pelo agente (specs/015). */
   sugestao?: string;
+  /** Resumo de onde a conversa parou, para quem volta (specs/026). */
+  recap?: string;
+  /** O Koda pediu o resumo e ele ainda não chegou. */
+  recapPedido?: boolean;
+  /** `updatedMs` do turno que já teve resumo pedido. */
+  recapDe?: number;
+  /** Quanto dura o cache do agente, em ms (informado por ele). */
+  cacheMs?: number;
   /** Criada agora e o agente ainda não subiu: já aparece em "Ativas". */
   nova?: boolean;
   /** Cor escolhida à mão (só na tela; ver sessoes-logic). */

@@ -43,6 +43,8 @@ export interface Adapter {
   imagens?: boolean;
   send(s: Session, text: string, ctx: Ctx, imagens?: { mime: string; dados: string }[]): void;
   answer(s: Session, item: Extract<Item, { kind: "permission" }>, choice: "allow" | "always" | "deny", ctx: Ctx): void;
+  /** Pede um resumo de onde a conversa parou, sem criar mensagem (specs/026). */
+  pedirRecap?(s: Session, ctx: Ctx): Promise<void>;
   /** Devolve "kill" se o motor não sabe interromper e o processo deve ser encerrado. */
   interrupt(s: Session, ctx: Ctx): "kill" | void;
   setOption?(s: Session, key: "model" | "permissionMode", value: string, ctx: Ctx): void;
