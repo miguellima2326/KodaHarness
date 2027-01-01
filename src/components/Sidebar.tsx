@@ -1,7 +1,7 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { FilaPedidos } from "./FilaPedidos";
 import type { PedidoPendente } from "../aprovar-logic";
-import { ChevronDown, FolderOpen, Plus, RefreshCw, Search, GitBranch, Settings, Puzzle, Server, Bot, Pin, EyeOff, History, Columns3, ListChecks, PictureInPicture2, PanelLeft, Laptop, SquareTerminal, X } from "lucide-react";
+import { ChevronDown, FolderOpen, Plus, RefreshCw, Search, GitBranch, Settings, Puzzle, Server, Bot, Pin, EyeOff, History, Columns3, ListChecks, PictureInPicture2, PanelLeft, Laptop, SquareTerminal, X, Pencil } from "lucide-react";
 import type { EngineId, Session } from "../types";
 import type { Uso } from "../usage-logic";
 import { UsagePanel } from "./UsagePanel";
@@ -17,6 +17,7 @@ import { ehRemota, juntar, separar } from "../remote-logic";
 import { EngineBadge } from "./EngineBadge";
 import { MenuSessao } from "./MenuSessao";
 import type { Marca } from "../sessoes-logic";
+import { guardarOrdem, lerOrdem, mover, ordenar } from "../ordem-logic";
 import { estadoDe, tituloDaComparacao, type Comparacao } from "../comparar-logic";
 
 function timeAgo(ms: number) {
@@ -147,25 +148,86 @@ export function Sidebar({
   // O painel de uso segue o agente da sessão aberta (ou o padrão).
   const engineUso: EngineId = sessions.find((s) => s.localId === selected)?.engine ?? settings.defaultEngine;
 
-  const row = (s: Session) => (
-    <button
-      key={s.localId}
-      className={`row ${s.localId === selected && view === "chat" ? "sel" : ""} ${s.unread ? "unread" : ""} ${s.cor ? "com-cor" : ""}`}
-      onClick={() => onSelect(s.localId)}
-      onDoubleClick={() => setEditando(s.localId)}
-      onContextMenu={(e) => { e.preventDefault(); setEditando(s.localId); }}
-      style={s.cor ? ({ "--cor": s.cor } as React.CSSProperties) : undefined}
-      title={`${adapterOf(s.engine).label} · ${rotuloDaPasta(s.cwd) ? rotuloDaPasta(s.cwd) + ": " + separar(s.cwd).path : s.cwd}`}
-    >
-      <StatusDot s={s} />
-      <EngineBadge engine={s.engine} size={18} />
-      <span className="row-title">{s.title}</span>
-      {raizDoProjeto(s.cwd) !== s.cwd && <span className="row-wt" title={`Worktree${s.branch ? " na branch " + s.branch : ""}`}><GitBranch size={11} /></span>}
-      {s.status === "waiting"
-        ? <span className="row-wait" title="Esperando você (permissão ou pergunta)">esperando</span>
-        : <span className="row-time">{timeAgo(s.updatedMs)}</span>}
-    </button>
+  // Ordem das ativas escolhida à mão (specs/025). Eventos de ponteiro: o arrastar do HTML é do Tauri (soltar arquivos).
+  const [ordem, setOrdem] = useState(() => lerOrdem(localStorage.getItem("koda.ativas.ordem")));
+  const [arraste, setArraste] = useState<{ id: string; ids: string[] }>();
+  const acabouDeArrastar = useRef(false);
+  const pararArraste = useRef<() => void>(undefined);
+  useEffect(() => () => pararArraste.current?.(), []);
+  const podeOrdenar = !buscando && filter === "all";
+  const emOrdem = (l: Session[]) => {
+    const certas = ordenar(l, ordem);
+    if (!arraste || !certas.some((s) => s.localId === arraste.id)) return certas;
+    return [...certas].sort((a, b) => arraste.ids.indexOf(a.localId) - arraste.ids.indexOf(b.localId));
+  };
+  const gravarOrdem = (ids: string[], secao: Session[]) => {
+    const n = guardarOrdem(ordem, ids.flatMap((id) => secao.find((s) => s.localId === id) ?? []));
+    localStorage.setItem("koda.ativas.ordem", JSON.stringify(n));
+    setOrdem(n);
+  };
+  const pegar = (e: React.PointerEvent, id: string, secao: Session[]) => {
+    if (e.button !== 0 || !podeOrdenar || secao.length < 2) return;
+    const caixa = e.currentTarget.closest(".group")!;
+    const y0 = e.clientY;
+    const originais = secao.map((s) => s.localId);
+    let ids: string[] | undefined;
+    const mexer = (ev: PointerEvent) => {
+      if (!ids && Math.abs(ev.clientY - y0) < 6) return;
+      const outras = [...caixa.querySelectorAll<HTMLElement>("[data-ativa]")].filter((x) => x.dataset.ativa !== id);
+      const para = outras.filter((x) => { const r = x.getBoundingClientRect(); return r.top + r.height / 2 < ev.clientY; }).length;
+      ids = mover(originais, id, para);
+      setArraste({ id, ids });
+    };
+    const fim = () => {
+      window.removeEventListener("pointermove", mexer);
+      window.removeEventListener("pointerup", soltar);
+      window.removeEventListener("pointercancel", fim);
+      window.removeEventListener("keydown", tecla, true);
+      pararArraste.current = undefined;
+      setArraste(undefined);
+      // O clique que vem depois de soltar não abre a sessão.
+      if (ids) { acabouDeArrastar.current = true; setTimeout(() => { acabouDeArrastar.current = false; }); }
+    };
+    const soltar = () => { if (ids) gravarOrdem(ids, secao); fim(); };
+    const tecla = (ev: KeyboardEvent) => { if (ev.key === "Escape" && ids) { ev.preventDefault(); ev.stopPropagation(); fim(); } };
+    window.addEventListener("pointermove", mexer);
+    window.addEventListener("pointerup", soltar);
+    window.addEventListener("pointercancel", fim);
+    window.addEventListener("keydown", tecla, true);
+    pararArraste.current = fim;
+  };
+
+  /** `secao`: as ativas da mesma seção, quando a linha pode mudar de lugar. */
+  const row = (s: Session, secao?: Session[]) => (
+    <div key={s.localId} className={`row-item ${arraste?.id === s.localId ? "arrastando" : ""}`} data-ativa={secao ? s.localId : undefined}>
+      <button
+        className={`row ${s.localId === selected && view === "chat" ? "sel" : ""} ${s.unread ? "unread" : ""} ${s.cor ? "com-cor" : ""}`}
+        onClick={() => { if (!acabouDeArrastar.current) onSelect(s.localId); }}
+        onContextMenu={(e) => { e.preventDefault(); setEditando(s.localId); }}
+        onPointerDown={secao && ((e) => pegar(e, s.localId, secao))}
+        onKeyDown={secao && ((e) => {
+          if (!e.altKey || !podeOrdenar || (e.key !== "ArrowUp" && e.key !== "ArrowDown")) return;
+          e.preventDefault();
+          const ids = secao.map((x) => x.localId);
+          gravarOrdem(mover(ids, s.localId, ids.indexOf(s.localId) + (e.key === "ArrowUp" ? -1 : 1)), secao);
+        })}
+        style={s.cor ? ({ "--cor": s.cor } as React.CSSProperties) : undefined}
+        title={`${adapterOf(s.engine).label} · ${rotuloDaPasta(s.cwd) ? rotuloDaPasta(s.cwd) + ": " + separar(s.cwd).path : s.cwd}${secao && secao.length > 1 && podeOrdenar ? "\nArraste para mudar a ordem (ou Alt+↑ e Alt+↓)" : ""}`}
+      >
+        <StatusDot s={s} />
+        <EngineBadge engine={s.engine} size={18} />
+        <span className="row-title">{s.title}</span>
+        {raizDoProjeto(s.cwd) !== s.cwd && <span className="row-wt" title={`Worktree${s.branch ? " na branch " + s.branch : ""}`}><GitBranch size={11} /></span>}
+        {s.status === "waiting"
+          ? <span className="row-wait" title="Esperando você (permissão ou pergunta)">esperando</span>
+          : <span className="row-time">{timeAgo(s.updatedMs)}</span>}
+      </button>
+      <button className="icon-btn row-editar" title="Nome e cor" aria-label={`Nome e cor de ${s.title}`} aria-expanded={editando === s.localId}
+        onClick={() => setEditando(editando === s.localId ? undefined : s.localId)}><Pencil size={12} /></button>
+      {editando === s.localId && <MenuSessao naBarra s={s} onSalvar={(m) => onMarca(s.localId, m)} onFechar={() => setEditando(undefined)} />}
+    </div>
   );
+  const linhasAtivas = (l: Session[]) => { const secao = emOrdem(l); return secao.map((s) => row(s, secao)); };
 
   const grupo = ({ cwd, sessoes: list, fixado }: Grupo<Session>) => {
     const aberto = grupoAberto(cwd, abertos, buscando, cwdSelecionada);
@@ -187,7 +249,7 @@ export function Sidebar({
             <button className="icon-btn" title={list.length ? "Esconder este projeto (volta em Configurações)" : "Tirar da lista (a pasta continua no disco)"} onClick={() => mudarLista(!list.length && projetos.includes(cwd) ? "projetos" : "escondidos", cwd)}><EyeOff size={12} /></button>
           </span>
         </div>
-        {aberto && list.slice(0, 30).map(row)}
+        {aberto && list.slice(0, 30).map((s) => row(s))}
       </div>
     );
   };
@@ -223,7 +285,7 @@ export function Sidebar({
         {ativas.length > 0 && (
           <div className="group">
             <div className="group-head static">Ativas</div>
-            {ativas.map(row)}
+            {linhasAtivas(ativas)}
           </div>
         )}
         {aberto && grupos.map(grupo)}
@@ -242,9 +304,6 @@ export function Sidebar({
         <button className="icon-btn" title="Ícone flutuante do Koda: mostra o que está rodando, por cima dos outros programas (Ctrl+Shift+O)" onClick={onPainel}><PictureInPicture2 size={15} /></button>
         <button className="icon-btn accent" title="Nova sessão (Ctrl+N)" onClick={() => onNew()}><Plus size={16} /></button>
       </div>
-      {editando && sessions.some((s) => s.localId === editando) && (
-        <MenuSessao s={sessions.find((s) => s.localId === editando)!} onSalvar={(m) => onMarca(editando, m)} onFechar={() => setEditando(undefined)} />
-      )}
       <FilaPedidos pedidos={pedidos} onResponder={onResponder} onAbrir={onSelect} />
       <div className="search">
         <Search size={14} />
@@ -280,7 +339,7 @@ export function Sidebar({
             {active.length > 0 && (
               <div className="group">
                 <div className="group-head static">Ativas</div>
-                {active.map(row)}
+                {linhasAtivas(active)}
               </div>
             )}
             {!buscando && (
