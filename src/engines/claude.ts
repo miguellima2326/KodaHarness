@@ -5,7 +5,8 @@ import { comSugestao } from "../sugestao-logic";
 import { cacheCommands, cacheModels } from "../settings";
 import { modelosClaude } from "../agents-logic";
 import { usoClaude } from "../usage-logic";
-import { compactou, novoProcesso, somarClaude } from "../gasto-logic";
+import { compactou, comVelocidade, novoProcesso, somarClaude } from "../gasto-logic";
+import { ritmoClaude, velocidadeClaude } from "../ritmo-logic";
 import type { FilePatch, SlashCommand } from "../types";
 import { endTurn, textOf, IS_WINDOWS, type Adapter } from "./base";
 
@@ -141,6 +142,10 @@ export const claude: Adapter = {
   },
 
   onLine(s, msg, fx) {
+    if (msg.type === "stream_event" || msg.type === "system") {
+      const ritmo = ritmoClaude(s.ritmo, msg, Date.now());
+      if (ritmo !== s.ritmo) s = { ...s, ritmo };
+    }
     switch (msg.type) {
       case "system": {
         if (msg.subtype === "init") {
@@ -213,7 +218,7 @@ export const claude: Adapter = {
         return s;
       }
       case "result": {
-        const g = somarClaude(s.gasto, msg);
+        const g = comVelocidade(somarClaude(s.gasto, msg), velocidadeClaude(s.ritmo));
         if (s.assinatura) g.assinatura = true;
         s = { ...s, gasto: g };
       }

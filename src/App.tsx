@@ -93,8 +93,8 @@ function fromMeta(m: SessionMeta): Session {
 
 /** O que gravamos em disco para motores sem histórico legível. */
 function toStored(s: Session) {
-  const { streaming, thinkBuf, live, status, unread, dynModels, dynModes, turnStartMs, prep, fila, cor, nova, ...rest } = s;
-  void streaming; void thinkBuf; void live; void status; void unread; void dynModels; void dynModes; void turnStartMs; void prep; void fila; void cor; void nova;
+  const { streaming, thinkBuf, live, status, unread, dynModels, dynModes, turnStartMs, prep, fila, cor, nova, ritmo, ...rest } = s;
+  void streaming; void thinkBuf; void live; void status; void unread; void dynModels; void dynModes; void turnStartMs; void prep; void fila; void cor; void nova; void ritmo;
   return rest;
 }
 
@@ -425,7 +425,7 @@ export default function App() {
 
   /** Entrega o texto ao agente (a mensagem já está na tela). */
   const entregar = useCallback(async (id: string, text: string, imagens?: NaFila["imagens"]) => {
-    patch(id, (x) => ({ ...x, status: "running", updatedMs: Date.now(), turnStartMs: Date.now() }));
+    patch(id, (x) => ({ ...x, status: "running", ritmo: undefined, updatedMs: Date.now(), turnStartMs: Date.now() }));
     try {
       const antes = store.current.get(id)!;
       // Reinício pedido por uma troca de modelo ou modo: retoma a mesma conversa no processo novo.
