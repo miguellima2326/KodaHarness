@@ -1679,3 +1679,7 @@ button.link { color: var(--accent-txt); text-decoration: underline; padding: 0; 
 .faixa { padding: 9px 8px 3px; font-size: 11px; color: var(--faint); }
 .faixa:first-child { padding-top: 2px; }
 .ver-mais { display: flex; gap: 14px; padding: 6px 8px 2px; }
+
+/* Degraus da barra: lugar > projeto > sessão. O que é de um lugar fica recuado sob o nome dele. */
+.lugar > :not(.lugar-head) { margin-left: 14px; }
+.projeto-sessoes { padding-left: 14px; }
