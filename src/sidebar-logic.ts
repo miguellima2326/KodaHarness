@@ -119,3 +119,25 @@ export function proximoNumero(usados: number[]): number {
   while (usados.includes(n)) n++;
   return n;
 }
+
+/** Quantas sessões um projeto mostra ao abrir, e quantas entram a cada "ver mais" (specs/029). */
+export const POR_PROJETO = 5;
+export const MAIS_POR_VEZ = 15;
+
+/** As mais recentes até `limite`. A sessão aberta aparece sempre, mesmo que seja mais antiga. */
+export function cortarLista<S extends { localId: string }>(sessoes: S[], limite: number, selecionada?: string): { linhas: S[]; resto: number } {
+  // Um "ver mais" para uma só linha ocuparia o lugar dela.
+  const n = sessoes.length - limite <= 1 ? sessoes.length : limite;
+  const linhas = sessoes.filter((s, i) => i < n || s.localId === selecionada);
+  return { linhas, resto: sessoes.length - linhas.length };
+}
+
+/** Faixa de tempo da sessão, pelo calendário (ontem é ontem, não "há 24 h"). */
+export function faixaDeTempo(ms: number, agora: number): string {
+  const meiaNoite = new Date(agora);
+  meiaNoite.setHours(0, 0, 0, 0);
+  const dia = new Date(ms);
+  dia.setHours(0, 0, 0, 0);
+  const dias = Math.round((meiaNoite.getTime() - dia.getTime()) / 86_400_000);
+  return dias <= 0 ? "Hoje" : dias === 1 ? "Ontem" : dias < 7 ? "Últimos 7 dias" : dias < 30 ? "Últimos 30 dias" : "Mais antigas";
+}

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { FilaPedidos } from "./FilaPedidos";
 import type { PedidoPendente } from "../aprovar-logic";
 import { ChevronDown, FolderOpen, Plus, RefreshCw, Search, GitBranch, Settings, Puzzle, Server, Bot, Pin, EyeOff, History, Columns3, ListChecks, PictureInPicture2, PanelLeft, Laptop, SquareTerminal, X, Pencil } from "lucide-react";
@@ -9,7 +9,7 @@ import { alternarBarra, fecharGaveta, MAC, mostrarBarra } from "../layout";
 import { AvisoAtualizacao } from "./Atualizacao";
 import { adapterOf, ENGINE_ORDER } from "../engines";
 import { updateSettings, useSettings } from "../settings";
-import { alternar, grupoAberto, organizar, projetoDaSelecionada, separarPorLugar, type Grupo } from "../sidebar-logic";
+import { alternar, cortarLista, faixaDeTempo, grupoAberto, MAIS_POR_VEZ, POR_PROJETO, organizar, projetoDaSelecionada, separarPorLugar, type Grupo } from "../sidebar-logic";
 import type { TermMaquina } from "./TerminalMaquina";
 import { raizDoProjeto } from "../projeto-logic";
 import { rotuloDaPasta } from "../remote";
@@ -108,6 +108,8 @@ export function Sidebar({
   const [abertos, setAbertos] = useState<Set<string>>(() => {
     try { return new Set(JSON.parse(localStorage.getItem("koda.grupos.abertos") ?? "[]")); } catch { return new Set(); }
   });
+  // Quantas sessões cada projeto mostra (specs/029); volta ao começo ao reabrir o Koda.
+  const [limites, setLimites] = useState<Record<string, number>>({});
   const [mostrarAntigas, setMostrarAntigas] = useState(false);
   // Sessão selecionada quando o usuário recolheu o projeto dela.
   const [recolhidoEm, setRecolhidoEm] = useState<string>();
@@ -231,9 +233,12 @@ export function Sidebar({
 
   const grupo = ({ cwd, sessoes: list, fixado }: Grupo<Session>) => {
     const aberto = grupoAberto(cwd, abertos, buscando, cwdSelecionada);
+    const limite = limites[cwd] ?? POR_PROJETO;
+    const { linhas, resto } = cortarLista(list, buscando ? Infinity : limite, selected);
+    const faixas = list.length > POR_PROJETO && !buscando;
     const branch = list.find((s) => s.cwd === cwd && s.branch)?.branch;
     return (
-      <div className="group" key={cwd}>
+      <div className={`group projeto ${aberto ? "aberto" : ""}`} key={cwd}>
         <div className="group-head-wrap">
           <button className="group-head" onClick={() => { alternarGrupo(cwd, aberto); setRecolhidoEm(aberto ? selected : undefined); }} title={cwd}>
             <ChevronDown size={13} className={`chev ${aberto ? "open" : ""}`} />
@@ -249,7 +254,25 @@ export function Sidebar({
             <button className="icon-btn" title={list.length ? "Esconder este projeto (volta em Configurações)" : "Tirar da lista (a pasta continua no disco)"} onClick={() => mudarLista(!list.length && projetos.includes(cwd) ? "projetos" : "escondidos", cwd)}><EyeOff size={12} /></button>
           </span>
         </div>
-        {aberto && list.slice(0, 30).map((s) => row(s))}
+        {aberto && linhas.length > 0 && (
+          <div className="projeto-sessoes">
+            {linhas.map((s, i) => {
+              const f = faixaDeTempo(s.updatedMs, Date.now());
+              return (
+                <Fragment key={s.localId}>
+                  {faixas && (i === 0 || faixaDeTempo(linhas[i - 1].updatedMs, Date.now()) !== f) && <div className="faixa">{f}</div>}
+                  {row(s)}
+                </Fragment>
+              );
+            })}
+            {!buscando && (resto > 0 || limite > POR_PROJETO) && (
+              <div className="ver-mais">
+                {resto > 0 && <button className="btn-link" onClick={() => setLimites((x) => ({ ...x, [cwd]: limite + MAIS_POR_VEZ }))}>Ver mais {Math.min(resto, MAIS_POR_VEZ)}{resto > MAIS_POR_VEZ ? ` de ${resto}` : ""}</button>}
+                {limite > POR_PROJETO && <button className="btn-link" onClick={() => setLimites((x) => ({ ...x, [cwd]: POR_PROJETO }))}>Ver menos</button>}
+              </div>
+            )}
+          </div>
+        )}
       </div>
     );
   };
