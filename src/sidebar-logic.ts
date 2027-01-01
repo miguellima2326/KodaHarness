@@ -1,4 +1,5 @@
 import { raizDoProjeto } from "./projeto-logic.ts";
+import { separar } from "./remote-logic.ts";
 
 /**
  * Organização da barra lateral: ativas, projetos recentes, fixados e escondidos.
@@ -89,4 +90,32 @@ export function alternar(lista: string[], item: string, ligar?: boolean): string
   const quer = ligar ?? !tem;
   if (quer === tem) return lista;
   return quer ? [...lista, item] : lista.filter((x) => x !== item);
+}
+
+/** Seção da barra (specs/024): este computador (sem `maquina`) ou uma máquina por SSH. */
+export type Lugar<S> = { maquina?: string; ativas: S[]; grupos: Grupo<S>[] };
+
+/**
+ * Divide a lista por lugar: este computador, as máquinas na ordem do cadastro e, por fim, as já removidas que
+ * ainda têm algo. Máquina sem sessão aparece (dá acesso ao terminal), menos na busca.
+ */
+export function separarPorLugar<S extends { cwd: string }>(
+  lista: { ativas: S[]; grupos: Grupo<S>[] }, maquinas: string[], buscando: boolean, comTerminal: string[] = [],
+): Lugar<S>[] {
+  const mapa = new Map<string, Lugar<S>>([["", { ativas: [], grupos: [] }]]);
+  const lugar = (id = "") => {
+    if (!mapa.has(id)) mapa.set(id, { maquina: id, ativas: [], grupos: [] });
+    return mapa.get(id)!;
+  };
+  for (const id of [...maquinas, ...comTerminal]) lugar(id);
+  for (const s of lista.ativas) lugar(separar(s.cwd).machineId).ativas.push(s);
+  for (const g of lista.grupos) lugar(separar(g.cwd).machineId).grupos.push(g);
+  return [...mapa.values()].filter((l) => !buscando || l.ativas.length > 0 || l.grupos.length > 0);
+}
+
+/** Menor número livre, para "Terminal 1", "Terminal 2"… */
+export function proximoNumero(usados: number[]): number {
+  let n = 1;
+  while (usados.includes(n)) n++;
+  return n;
 }
