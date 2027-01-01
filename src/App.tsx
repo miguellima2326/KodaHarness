@@ -661,6 +661,16 @@ export default function App() {
     if (adapterOf(s.engine).interrupt(s, ctxFor(id)) === "kill") invoke("stop_process", { localId: id });
   }, [ctxFor]);
 
+  /** Encerrar tira a sessão de Ativas e também da tela; a conversa continua no projeto, para retomar. */
+  const encerrar = useCallback(async (id: string) => {
+    try {
+      await invoke("stop_process", { localId: id });
+      setSelected((x) => (x === id ? undefined : x));
+    } catch (e) {
+      patch(id, (x) => ({ ...x, items: [...x.items, { kind: "notice", tone: "error", text: `Não consegui encerrar: ${e}` }] }));
+    }
+  }, [patch]);
+
   const setOption = useCallback((id: string, key: "model" | "permissionMode", value: string) => {
     patch(id, (x) => ({ ...x, [key]: value }));
     const s = store.current.get(id)!;
@@ -827,6 +837,7 @@ export default function App() {
             onAnswer={(r, c, resp) => answer(current.localId, r, c, undefined, resp)}
             onInterrupt={() => interrupt(current.localId)}
             onStop={() => invoke("stop_process", { localId: current.localId })}
+            onEncerrar={() => encerrar(current.localId)}
             onOption={(k, v) => setOption(current.localId, k, v)}
             onNotice={(text, tone) => patch(current.localId, (x) => ({ ...x, items: [...x.items, { kind: "notice", tone, text }] }))}
             onPreparar={(raiz, p) => preparar(current.localId, raiz, p)}
@@ -917,7 +928,7 @@ function usePref(key: string, init: string): [string, (v: string) => void] {
 }
 
 function Chat({
-  s, home, alteracoes, compacto, showThinking, onSend, onEnviar, onTirarDaFila, onFila, onMarca, onAnswer, onInterrupt, onStop, onOption, onNotice, onPreparar, onSeguir, onFecharPrep, onCancelarPrep, cmp, onVoltarCmp,
+  s, home, alteracoes, compacto, showThinking, onSend, onEnviar, onTirarDaFila, onFila, onMarca, onAnswer, onInterrupt, onStop, onEncerrar, onOption, onNotice, onPreparar, onSeguir, onFecharPrep, onCancelarPrep, cmp, onVoltarCmp,
 }: {
   s: Session;
   home: string;
@@ -933,6 +944,8 @@ function Chat({
   onAnswer: (requestId: string, c: "allow" | "always" | "deny", respostas?: Record<string, string>) => void;
   onInterrupt: () => void;
   onStop: () => void;
+  /** Encerra o agente e fecha a conversa. */
+  onEncerrar: () => void;
   onNotice: (text: string, tone: "info" | "error") => void;
   onOption: (k: "model" | "permissionMode", v: string) => void;
   onPreparar: (raiz: string, p: Preparacao) => void;
@@ -1113,7 +1126,7 @@ function Chat({
     ...(raiz ? [{ nome: "Preparação do projeto", icone: Wrench, agir: () => { esconderCima(); setPrepAberta(true); } }] : []),
     { nome: showTerm === "1" && !cima ? "Esconder o terminal" : "Terminal", icone: SquareTerminal, title: "Ctrl+'", agir: alternarTerm },
     { nome: "Nome e cor da sessão", icone: Pencil, agir: () => setEditarSessao(true) },
-    ...(s.live ? [{ nome: "Encerrar processo", icone: Power, agir: onStop }] : []),
+    ...(s.live ? [{ nome: "Encerrar e fechar", icone: Power, agir: onEncerrar }] : []),
   ];
 
   return (
@@ -1143,7 +1156,7 @@ function Chat({
         {!compacto && raiz && <button className="icon-btn" title="Preparação do projeto" onClick={() => setPrepAberta(true)}><Wrench size={15} /></button>}
         {!compacto && <button className={`icon-btn ${showTerm === "1" ? "on" : ""}`} title="Terminal (Ctrl+')" onClick={alternarTerm}><SquareTerminal size={16} /></button>}
         <button className={`icon-btn ${verAlteracoes ? "on" : ""}`} title="Alterações (Ctrl+Shift+G)" onClick={alternarAlteracoes}><GitCompareArrows size={16} /></button>
-        {!compacto && s.live && <button className="icon-btn" title="Encerrar processo" onClick={onStop}><Power size={15} /></button>}
+        {!compacto && s.live && <button className="icon-btn" title="Encerrar e fechar a conversa (ela continua no projeto)" onClick={onEncerrar}><Power size={15} /></button>}
         {compacto && <MenuMais acoes={mais} />}
       </header>
 
