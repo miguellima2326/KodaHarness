@@ -31,6 +31,8 @@ import { comoAplicar } from "./opcao-logic";
 import { lerComandoEffort, mensagemEffort } from "./effort-logic";
 import { NewProject } from "./components/NewProject";
 import { Composer } from "./components/Composer";
+import { AvisoRetorno } from "./components/AvisoRetorno";
+import { devePedirRecap } from "./retorno-logic";
 import { CelularAvisos } from "./components/Celular";
 import { usePonteCelular } from "./celular";
 import { NewSession, type NewSessionOpts } from "./components/NewSession";
@@ -319,14 +321,14 @@ export default function App() {
             ? `A pasta desta sessão não existe mais em ${maq}.`
             : `Conexão perdida com ${maq}${errs.length ? `: ${tipoDoErro(errs.join("\n")).mensagem}` : "."} Envie uma mensagem para reconectar e continuar de onde parou.`;
           const ativa = s.status !== "idle";
-          patch(localId, (x) => ({ ...x, live: false, status: "idle", streaming: "", thinkBuf: "", items: [...x.items, { kind: "notice", tone: "error", text: texto }] }));
+          patch(localId, (x) => ({ ...x, live: false, status: "idle", recapPedido: undefined, streaming: "", thinkBuf: "", items: [...x.items, { kind: "notice", tone: "error", text: texto }] }));
           if (ativa) notify(localId, data.code === 97 ? { kind: "error", text: texto } : { kind: "connection" });
           save(localId);
           return;
         }
         if (crashed && s.status !== "idle") notify(localId, { kind: "error", text: `${adapter.label} encerrou${errs.length ? ": " + errs.slice(-2).join(" ") : ""}` });
         patch(localId, (x) => ({
-          ...x, live: false, status: "idle", streaming: "", thinkBuf: "",
+          ...x, live: false, status: "idle", recapPedido: undefined, streaming: "", thinkBuf: "",
           items: crashed || (x.status !== "idle" && errs.length)
             ? [...x.items, { kind: "notice", tone: "error", text: `${adapter.label} encerrou${data.code != null ? ` (código ${data.code})` : ""}${errs.length ? ":\n" + errs.slice(-8).join("\n") : ""}` }]
             : x.items,
@@ -452,6 +454,7 @@ export default function App() {
       items: [...x.items, { kind: "user", text: m.mostrado, resumo: m.resumo, anexos: m.anexos.length ? m.anexos : undefined }],
       rascunho: undefined,
       sugestao: undefined,
+      recap: undefined,
       prep: esperando && x.prep ? { ...x.prep, fila: [...(x.prep.fila ?? []), m.enviado] } : x.prep,
     }));
     // Durante a preparação a mensagem espera (specs/006, FR-004).
@@ -504,6 +507,37 @@ export default function App() {
     };
     montar().catch((e) => patch(id, (x) => ({ ...x, items: [...x.items, { kind: "notice", tone: "error", text: `Não consegui enviar: ${e}` }] })));
   }, [enfileirarOuDespachar, patch]);
+
+  // Resumo de onde parou (specs/026): pedido enquanto a pessoa está longe, para já estar pronto quando ela voltar.
+  const longe = useRef(new Map<string, number>());
+  const usosRef = useRef(usos);
+  usosRef.current = usos;
+  useEffect(() => {
+    const ver = () => {
+      const agora = Date.now();
+      const naTela = !document.hidden && document.hasFocus() && viewRef.current === "chat" ? selectedRef.current : undefined;
+      for (const s of store.current.values()) {
+        if (!s.live || s.localId === naTela) { longe.current.delete(s.localId); continue; }
+        if (!longe.current.has(s.localId)) longe.current.set(s.localId, agora);
+        const adapter = adapterOf(s.engine);
+        if (!adapter.pedirRecap || getSettings().recap === false) continue;
+        const pct = Math.max(0, ...(usosRef.current[s.engine]?.janelas ?? []).filter((j) => !j.renovaEm || j.renovaEm * 1000 > agora).map((j) => j.pct));
+        if (!devePedirRecap(s, longe.current.get(s.localId), pct, agora)) continue;
+        const id = s.localId;
+        patch(id, (x) => ({ ...x, recapPedido: true, recapDe: x.updatedMs }));
+        adapter.pedirRecap(s, ctxFor(id)).catch(() => patch(id, (x) => ({ ...x, recapPedido: undefined })));
+      }
+    };
+    const t = setInterval(ver, 15_000);
+    return () => clearInterval(t);
+  }, [patch, ctxFor]);
+
+  /** "Tarefa nova?": o Claude limpa a conversa; os outros agentes ganham uma sessão nova igual. */
+  const tarefaNova = (id: string) => {
+    const s = store.current.get(id)!;
+    if (s.engine === "claude") send(id, "/clear");
+    else create({ engine: s.engine, cwd: s.cwd, model: s.model, permissionMode: s.permissionMode, branch: s.branch ?? undefined });
+  };
 
   const tirarDaFila = useCallback((id: string, msg: string) => {
     patch(id, (x) => ({ ...x, fila: x.fila?.filter((m) => m.id !== msg) }));
@@ -823,6 +857,7 @@ export default function App() {
             onEnviar={(r) => enviarRascunho(current.localId, r)}
             onTirarDaFila={(m) => tirarDaFila(current.localId, m)}
             onFila={() => proximaDaFila(current.localId)}
+            onTarefaNova={() => tarefaNova(current.localId)}
             onMarca={(m) => gravarMarca(current.localId, m)}
             onAnswer={(r, c, resp) => answer(current.localId, r, c, undefined, resp)}
             onInterrupt={() => interrupt(current.localId)}
@@ -917,7 +952,7 @@ function usePref(key: string, init: string): [string, (v: string) => void] {
 }
 
 function Chat({
-  s, home, alteracoes, compacto, showThinking, onSend, onEnviar, onTirarDaFila, onFila, onMarca, onAnswer, onInterrupt, onStop, onOption, onNotice, onPreparar, onSeguir, onFecharPrep, onCancelarPrep, cmp, onVoltarCmp,
+  s, home, alteracoes, compacto, showThinking, onSend, onEnviar, onTirarDaFila, onFila, onTarefaNova, onMarca, onAnswer, onInterrupt, onStop, onOption, onNotice, onPreparar, onSeguir, onFecharPrep, onCancelarPrep, cmp, onVoltarCmp,
 }: {
   s: Session;
   home: string;
@@ -929,6 +964,7 @@ function Chat({
   onEnviar: (r: Rascunho) => string | void;
   onTirarDaFila: (id: string) => void;
   onFila: () => void;
+  onTarefaNova: () => void;
   onMarca: (m: Marca) => void;
   onAnswer: (requestId: string, c: "allow" | "always" | "deny", respostas?: Record<string, string>) => void;
   onInterrupt: () => void;
@@ -1200,6 +1236,7 @@ function Chat({
       )}
       {prepAberta && raiz && <PrepDialog raiz={raiz} nome={projectName(raiz, home)} onClose={() => setPrepAberta(false)} onSalvo={setCfg} />}
 
+      <AvisoRetorno s={s} onLimpar={onTarefaNova} />
       <Composer s={s} onSend={onEnviar} onInterrupt={onInterrupt} onOption={onOption} />
 
       {showTerm === "1" && (
