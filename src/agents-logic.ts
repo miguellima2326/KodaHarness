@@ -320,6 +320,33 @@ export function lerSkills(saida: string): Comando[] {
   return [...vistos.values()].sort((a, b) => a.name.localeCompare(b.name));
 }
 
+/* ---------------- comandos "/" do OpenCode ---------------- */
+
+/** Caminho da API do OpenCode para uma pasta (a pasta vai codificada: pode ter espaço e acento). */
+export const caminhoApiOpencode = (oque: "command" | "skill", pasta: string) =>
+  `/api/${oque}?location%5Bdirectory%5D=${encodeURIComponent(pasta)}`;
+
+/**
+ * Junta as respostas de `/api/command` e `/api/skill` na mesma lista que o OpenCode manda pelo ACP:
+ * comandos, `compact` e skills (pelo id). null: alguma das respostas não é a lista esperada.
+ */
+export function comandosOpencode(comandos: string, skills: string): Comando[] | null {
+  const ler = (texto: string): any[] | null => {
+    try { const d = JSON.parse(texto)?.data; return Array.isArray(d) ? d : null; } catch { return null; }
+  };
+  const cmds = ler(comandos), sks = ler(skills);
+  if (!cmds || !sks) return null;
+  const vistos = new Map<string, Comando>();
+  const por = (name: unknown, d: unknown) => {
+    if (typeof name !== "string" || !name || vistos.has(name)) return;
+    vistos.set(name, { name, description: typeof d === "string" && d ? (d.length > 140 ? d.slice(0, 137) + "…" : d) : undefined });
+  };
+  for (const c of cmds) por(c?.name, c?.description);
+  por("compact", "Compact the session"); // o ACP acrescenta este; a API não lista
+  for (const k of sks) por(k?.id ?? k?.name, k?.description);
+  return [...vistos.values()];
+}
+
 /** Saída do `agy models`: uma linha "id<TAB>Nome" por modelo (o resto é mensagem de progresso). */
 export function modelosAgy(saida: string): { id: string; label: string }[] {
   return saida.split(/\r?\n/).flatMap((linha) => {

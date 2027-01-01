@@ -39,7 +39,7 @@ import { KodaFace, KODA_LABEL, type KodaEstado } from "./components/KodaFace";
 import { adapterOf } from "./engines";
 import { claudeHistoryToItems } from "./engines/claude";
 import type { Ctx, Effects } from "./engines/base";
-import { getSettings, parseEnv, useSettings, updateSettings } from "./settings";
+import { cacheCommands, getSettings, parseEnv, useSettings, updateSettings } from "./settings";
 import type { AnexoEnviado, EngineId, Item, NaFila, Session, SessionMeta } from "./types";
 import { usoCodex, type Uso } from "./usage-logic";
 import { pastaParaExibir, remoteDe, rotuloDaPasta } from "./remote";
@@ -381,6 +381,24 @@ export default function App() {
     await carregar(id);
   }, [patch, carregar]);
 
+
+  // Comandos "/" ao abrir a conversa: o agente só sobe na primeira mensagem, e até lá a lista seria a guardada.
+  const listados = useRef(new Set<string>());
+  useEffect(() => {
+    const s = selected ? store.current.get(selected) : undefined;
+    const listar = s && adapterOf(s.engine).listarComandos;
+    if (!s || !listar || s.live || listados.current.has(s.localId)) return;
+    const id = s.localId;
+    listados.current.add(id);
+    listar(s)
+      .then((commands) => {
+        if (!commands.length) { listados.current.delete(id); return; }
+        cacheCommands(s.engine, commands);
+        // Se o agente subiu nesse meio-tempo, vale a lista que ele mandou.
+        patch(id, (x) => (x.live && x.commands?.length ? x : { ...x, commands }));
+      })
+      .catch(() => listados.current.delete(id)); // sem a consulta, fica a lista guardada
+  }, [selected, sessions.length, patch]);
 
   const start = useCallback(async (id: string) => {
     const s = store.current.get(id)!;
