@@ -9,7 +9,8 @@ import { usoClaude } from "../usage-logic";
 import { compactou, comVelocidade, novoProcesso, somarClaude } from "../gasto-logic";
 import { ritmoClaude, velocidadeClaude } from "../ritmo-logic";
 import type { FilePatch, SlashCommand } from "../types";
-import { endTurn, textOf, IS_WINDOWS, type Adapter } from "./base";
+import { entrou, fecharPedidos, temEntregue, tirar } from "../fila-logic";
+import { endTurn, flush, textOf, IS_WINDOWS, type Adapter } from "./base";
 
 function toPatch(r: any): FilePatch | undefined {
   if (!r || typeof r !== "object" || !r.filePath) return undefined;
@@ -47,7 +48,9 @@ export function claudeHistoryToItems(rows: any[]): Item[] {
   let items: Item[] = [];
   for (const r of rows) {
     const content = r.message?.content;
-    if (r.type === "assistant") items.push(...assistantBlocks(content));
+    // Mensagem que entrou no meio do trabalho (specs/028).
+    if (r.type === "queued") { const t = textOf(r.prompt); if (t.trim() && !isNoise(t)) items.push({ kind: "user", text: t }); }
+    else if (r.type === "assistant") items.push(...assistantBlocks(content));
     else if (r.type === "user") {
       if (r.isMeta) continue;
       if (r.isCompactSummary) { items.push({ kind: "compact", text: textOf(content) }); continue; }
@@ -56,6 +59,7 @@ export function claudeHistoryToItems(rows: any[]): Item[] {
       } else if (Array.isArray(content)) {
         for (const b of content) {
           if (b.type === "tool_result") items = attachResult(items, b, r.toolUseResult);
+          else if (b.type === "text" && /^\[Request interrupted by user/.test(b.text)) items.push({ kind: "notice", tone: "info", text: "Interrompido." });
           else if (b.type === "text" && !isNoise(b.text)) items.push({ kind: "user", text: b.text });
         }
       }
@@ -113,11 +117,15 @@ export const claude: Adapter = {
       .catch(() => ctx.patch((x) => ({ ...x, reiniciar: true })));
   },
 
-  send(_s, text, ctx, imagens) {
+  send(_s, text, ctx, imagens, id) {
     const content = imagens?.length
       ? [...imagens.map((i) => ({ type: "image", source: { type: "base64", media_type: i.mime, data: i.dados } })), ...(text ? [{ type: "text", text }] : [])]
       : text;
-    ctx.write({ type: "user", message: { role: "user", content } });
+    ctx.write({ type: "user", uuid: id, message: { role: "user", content } });
+  },
+
+  cancelarMensagem(_s, id, ctx) {
+    ctx.write({ type: "control_request", request_id: `koda-cancela-${id}`, request: { subtype: "cancel_async_message", message_uuid: id } });
   },
 
   // Comando local do CLI: não vira mensagem nem turno; a resposta chega no `result`.
@@ -139,7 +147,7 @@ export const claude: Adapter = {
   // Pede ao CLI a lista de modelos com as versões (Opus 5.6, Sonnet 5.5…) para o seletor.
   onStarted(_s, ctx) {
     // Processo novo: o custo acumulado que o Claude informa recomeça do zero (specs/008).
-    ctx.patch((x) => ({ ...x, gasto: novoProcesso(x.gasto), recapPedido: undefined }));
+    ctx.patch((x) => ({ ...x, gasto: novoProcesso(x.gasto), recapPedido: undefined, filaAoVivo: undefined, entreTurnos: undefined }));
     ctx.write({ type: "control_request", request_id: "koda-init", request: { subtype: "initialize" } });
   },
 
@@ -168,6 +176,16 @@ export const claude: Adapter = {
           return { ...s, commands };
         }
         return s;
+      }
+      // O que foi feito de cada mensagem nossa (specs/028). Um `claude` antigo não avisa: aí a fila espera o fim.
+      case "command_lifecycle": {
+        if (!s.filaAoVivo) s = { ...s, filaAoVivo: true };
+        const id = msg.command_uuid;
+        if (!s.fila?.some((m) => m.entregue && m.id === id)) return s;
+        if (msg.state === "started") return entrou(s, id, Date.now());
+        if (msg.state !== "cancelled") return s;
+        const n = tirar(s, id);
+        return n.entreTurnos && !temEntregue(n) ? endTurn({ ...n, entreTurnos: undefined }, fx) : n;
       }
       // /clear: o Claude começa outra conversa, com outro id (specs/013, História 1).
       case "conversation_reset":
@@ -230,8 +248,16 @@ export const claude: Adapter = {
         if (s.assinatura) g.assinatura = true;
         if (ehResultadoDoRecap(s, msg)) return comRecap({ ...s, gasto: gastoDoRecap(s.gasto, g) }, msg);
         s = { ...s, gasto: g, cacheMs: duracaoDoCache(msg.usage, s.cacheMs) };
+        const parado = String(msg.terminal_reason ?? "").startsWith("aborted");
+        const erro = !parado && (msg.is_error || msg.subtype?.startsWith("error")) ? msg.result || `Erro: ${msg.subtype}` : undefined;
+        if (parado) { const f = flush(s); s = { ...f, items: [...fecharPedidos(f.items), { kind: "notice", tone: "info", text: "Interrompido." }] }; }
+        // Há mensagem nossa com o agente: ele emenda nela sozinho, então a sessão segue trabalhando.
+        if (temEntregue(s)) {
+          const f = flush(s);
+          return { ...f, status: "running", entreTurnos: true, items: erro ? [...f.items, { kind: "notice", tone: "error", text: erro }] : f.items };
+        }
+        return endTurn(s, fx, erro);
       }
-        return endTurn(s, fx, msg.is_error || msg.subtype?.startsWith("error") ? msg.result || `Erro: ${msg.subtype}` : undefined);
     }
     return s;
   },

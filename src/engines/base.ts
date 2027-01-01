@@ -41,7 +41,10 @@ export interface Adapter {
   onStarted?(s: Session, ctx: Ctx): void;
   /** O motor recebe imagem junto da mensagem; senão vai o caminho do arquivo. */
   imagens?: boolean;
-  send(s: Session, text: string, ctx: Ctx, imagens?: { mime: string; dados: string }[]): void;
+  /** `id` identifica a mensagem para o agente, se ele souber avisar quando a leu. */
+  send(s: Session, text: string, ctx: Ctx, imagens?: { mime: string; dados: string }[], id?: string): void;
+  /** Retira uma mensagem já entregue que ele ainda não leu (specs/028). */
+  cancelarMensagem?(s: Session, id: string, ctx: Ctx): void;
   answer(s: Session, item: Extract<Item, { kind: "permission" }>, choice: "allow" | "always" | "deny", ctx: Ctx): void;
   /** Pede um resumo de onde a conversa parou, sem criar mensagem (specs/026). */
   pedirRecap?(s: Session, ctx: Ctx): Promise<void>;

@@ -143,12 +143,21 @@ pub fn load_session(path: String) -> Result<Vec<Value>, String> {
     Ok(reader
         .lines()
         .map_while(Result::ok)
-        .filter(|l| l.contains("\"type\":\"user\"") || l.contains("\"type\":\"assistant\""))
+        .filter(|l| l.contains("\"type\":\"user\"") || l.contains("\"type\":\"assistant\"") || l.contains("\"type\":\"queued_command\""))
         .filter_map(|l| serde_json::from_str::<Value>(&l).ok())
         .filter(|v| v.get("isSidechain").and_then(Value::as_bool) != Some(true))
+        .filter_map(|v| match v.get("type").and_then(Value::as_str) {
+            Some("user" | "assistant") => Some(v),
+            // Mensagem da pessoa que entrou no meio do trabalho (specs/028).
+            _ => v
+                .get("attachment")
+                .filter(|a| a["type"] == "queued_command" && a["commandMode"] == "prompt" && a["isMeta"] != true)
+                .map(|a| serde_json::json!({ "type": "queued", "prompt": a["prompt"], "timestamp": v["timestamp"] })),
+        })
         .map(|v| {
             serde_json::json!({
                 "type": v.get("type"),
+                "prompt": v.get("prompt"),
                 "message": v.get("message"),
                 "isMeta": v.get("isMeta"),
                 "isCompactSummary": v.get("isCompactSummary"),

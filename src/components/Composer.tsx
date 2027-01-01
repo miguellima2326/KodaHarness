@@ -15,11 +15,15 @@ import { sugestaoVisivel } from "../sugestao-logic";
 import { useFocoNaCaixa } from "../foco";
 
 export function Composer({
-  s, onSend, onInterrupt, onOption,
+  s, onSend, onAgora, onPuxar, onInterrupt, onOption,
 }: {
   s: Session;
   /** Devolve um erro quando a mensagem não pôde ser enviada (o rascunho fica). */
-  onSend: (r: Rascunho) => string | void;
+  onSend: (r: Rascunho, agora?: boolean) => string | void;
+  /** Manda já o que está na fila, interrompendo o agente (specs/028). */
+  onAgora: () => void;
+  /** Tira a última da fila e devolve o texto, para editar. */
+  onPuxar: () => string | undefined;
   onInterrupt: () => void;
   onOption: (k: "model" | "permissionMode", v: string) => void;
 }) {
@@ -158,11 +162,11 @@ export function Composer({
     setTimeout(() => { ta.current?.focus(); resize(); });
   };
 
-  const submit = () => {
+  const submit = (agora = false) => {
     const x = atual.current;
-    if (vazio(x)) return;
+    if (vazio(x)) { if (agora && s.fila?.length) onAgora(); return; }
     posHist.current = null;
-    const falha = onSend(x);
+    const falha = onSend(x, agora);
     if (falha) { setErro(falha); return; }
     setErro("");
     setEditando(null);
@@ -212,12 +216,21 @@ export function Composer({
         {erro && <div className="composer-erro">{erro}</div>}
         <textarea
           ref={ta} rows={1} value={text}
-          placeholder={sugestao ? `${sugestao}   ⇥ Tab preenche` : busy ? `${adapter.label} está trabalhando… Enter põe na fila` : `Mensagem para ${adapter.label} — digite / para comandos`}
+          placeholder={sugestao ? `${sugestao}   ⇥ Tab preenche` : busy ? `${adapter.label} está trabalhando… Enter põe na fila, Ctrl+Enter envia agora` : `Mensagem para ${adapter.label} — digite / para comandos`}
           onPaste={colar}
           onChange={(e) => { setText(e.target.value); setDismissed(false); resize(); }}
           onKeyDown={(e) => {
             if (!matches.length && (e.key === "ArrowUp" || e.key === "ArrowDown") && !e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey) {
               const el = e.currentTarget;
+              // ↑ com a caixa vazia traz de volta a última da fila, para editar (specs/028).
+              const puxada = e.key === "ArrowUp" && !posHist.current && vazio(atual.current) ? onPuxar() : undefined;
+              if (puxada !== undefined) {
+                e.preventDefault();
+                setText(puxada);
+                setDismissed(true);
+                setTimeout(() => { el.setSelectionRange(puxada.length, puxada.length); resize(); });
+                return;
+              }
               const r2 = navegar(historico(s.items, s.fila), posHist.current, { texto: text, inicio: el.selectionStart, fim: el.selectionEnd }, e.key === "ArrowUp" ? "cima" : "baixo");
               if (r2) {
                 e.preventDefault();
@@ -231,7 +244,7 @@ export function Composer({
             if (matches.length) {
               if (e.key === "ArrowDown") { e.preventDefault(); setHi((h) => (h + 1) % matches.length); return; }
               if (e.key === "ArrowUp") { e.preventDefault(); setHi((h) => (h - 1 + matches.length) % matches.length); return; }
-              if (e.key === "Tab" || (e.key === "Enter" && !e.shiftKey && matches[hi] && text !== `/${matches[hi].name}`)) {
+              if (e.key === "Tab" || (e.key === "Enter" && !e.shiftKey && !e.ctrlKey && !e.metaKey && matches[hi] && text !== `/${matches[hi].name}`)) {
                 e.preventDefault(); complete(matches[hi]); return;
               }
               if (e.key === "Escape") { e.preventDefault(); setDismissed(true); return; }
@@ -246,7 +259,7 @@ export function Composer({
               setTimeout(() => { el.setSelectionRange(sugestao.length, sugestao.length); resize(); });
               return;
             }
-            if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); submit(); }
+            if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); submit(e.ctrlKey || e.metaKey); }
             if (e.key === "Escape" && busy) onInterrupt();
           }}
         />
@@ -263,7 +276,7 @@ export function Composer({
           <span className="grow" />
           {busy && <button className="send stop" title="Interromper (Esc)" onClick={onInterrupt}><Square size={14} /></button>}
           {(!busy || !vazio(r)) && (
-            <button className="send" title={busy ? "Pôr na fila (Enter)" : "Enviar (Enter)"} disabled={vazio(r)} onClick={() => submit()}><ArrowUp size={16} /></button>
+            <button className="send" title={busy ? "Pôr na fila (Enter) · Enviar agora (Ctrl+Enter)" : "Enviar (Enter)"} disabled={vazio(r)} onClick={() => submit()}><ArrowUp size={16} /></button>
           )}
         </div>
       </div>
