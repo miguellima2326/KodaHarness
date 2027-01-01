@@ -3,6 +3,8 @@ import { invoke } from "@tauri-apps/api/core";
 import { emit, listen } from "@tauri-apps/api/event";
 import { Power, FolderOpen, GitBranch, Plus, SquareTerminal, GitCompareArrows, X, Server, Play, Square, Wrench, ExternalLink, Loader2, Check, AlertCircle, Columns3, Clock, Pencil } from "lucide-react";
 import { TerminalPane, closeTerminal, rodarNoTerminal } from "./components/Terminal";
+import { TerminalMaquina, type TermMaquina } from "./components/TerminalMaquina";
+import { proximoNumero } from "./sidebar-logic";
 import { SpecsView } from "./components/SpecsView";
 import { lerSkill } from "./sdd";
 import { COMANDO_INSTALAR, mensagemDoPasso, type Passo } from "./sdd-logic";
@@ -42,8 +44,8 @@ import type { Ctx, Effects } from "./engines/base";
 import { cacheCommands, getSettings, parseEnv, useSettings, updateSettings } from "./settings";
 import type { AnexoEnviado, EngineId, Item, NaFila, Session, SessionMeta } from "./types";
 import { usoCodex, type Uso } from "./usage-logic";
-import { pastaParaExibir, remoteDe, rotuloDaPasta } from "./remote";
-import { programaRemoto, separar, tipoDoErro } from "./remote-logic";
+import { maquina, pastaParaExibir, remoteDe, rotuloDaPasta } from "./remote";
+import { juntar, programaRemoto, separar, tipoDoErro } from "./remote-logic";
 import { AgentsSetup } from "./components/AgentsSetup";
 import { verificarAgentes } from "./agents";
 import { carregarModelos } from "./modelos";
@@ -66,7 +68,7 @@ import { ancorar, manterRolagem, medida, type Ancora } from "./rolagem";
 import { iniciarAtualizacao, sessoesMudaram } from "./atualizacao";
 import "./App.css";
 
-type View = "chat" | "settings" | "extensions" | "setup" | "compare" | "uso" | "specs";
+type View = "chat" | "settings" | "extensions" | "setup" | "compare" | "uso" | "specs" | "terminal";
 
 /** Estado do rosto do Koda para uma sessão. */
 function kodaEstado(s: Session): KodaEstado {
@@ -752,6 +754,25 @@ export default function App() {
 
   const current = sessions.find((s) => s.localId === selected);
 
+  // Terminais abertos direto numa máquina por SSH (specs/024).
+  const [terminais, setTerminais] = useState<TermMaquina[]>([]);
+  const [termSel, setTermSel] = useState<string>();
+  const terminal = terminais.find((t) => t.id === termSel);
+  const verTerminal = (id: string) => { setTermSel(id); setView("terminal"); };
+  const novoTerminal = (idMaquina: string) => {
+    const m = maquina(idMaquina);
+    if (!m) return;
+    const id = `maq-${crypto.randomUUID()}`;
+    const n = proximoNumero(terminais.filter((t) => t.maquina === m.id).map((t) => t.n));
+    setTerminais((l) => [...l, { id, maquina: m.id, n, cwd: juntar(m.id, m.home || "/") }]);
+    verTerminal(id);
+  };
+  const fecharTerminal = (id: string) => {
+    closeTerminal(id);
+    setTerminais((l) => l.filter((t) => t.id !== id));
+    if (id === termSel && view === "terminal") setView("chat");
+  };
+
   // Janela pequena (specs/022).
   const { barra, alteracoes, compacto } = useArranjo();
   useTeclasDaBarra();
@@ -768,6 +789,8 @@ export default function App() {
         onNewCmp={() => setShowNewCmp(true)} onCmp={(id) => { setCmpSel(id); setView("compare"); }}
         onMarca={gravarMarca} onPainel={() => alternarBolha().catch((e) => setCmpAviso({ tone: "error", text: `Não consegui abrir o ícone flutuante: ${e}` }))}
         pedidos={pedidos} onResponder={(p, c) => answer(p.localId, p.requestId, c, "fila")}
+        terminais={terminais} termSel={view === "terminal" ? termSel : undefined}
+        onNovoTerminal={novoTerminal} onTerminal={verTerminal} onFecharTerminal={fecharTerminal}
       />
       {barra === "gaveta" && <div className="fundo-gaveta" onClick={fecharGaveta} />}
       <main className={`main ${barra === "lado" ? "" : "sem-barra"} ${compacto ? "compacto" : ""}`} inert={barra === "gaveta"}>
@@ -780,6 +803,8 @@ export default function App() {
             onAviso={(text, tone) => setCmpAviso({ text, tone })}
             onFechar={() => { mudarComparacao(cmpSel!, () => null); setView("chat"); }}
           />
+        ) : view === "terminal" && terminal ? (
+          <TerminalMaquina key={terminal.id} t={terminal} onNovo={() => novoTerminal(terminal.maquina)} onFechar={() => fecharTerminal(terminal.id)} />
         ) : view === "specs" ? (
           <SpecsView sessoes={sessions} home={home} cwdInicial={selected ? store.current.get(selected)?.cwd : undefined}
             onPasso={passoSdd} onAbrir={select} onInstalar={instalarSdd} onClose={() => setView("chat")} />

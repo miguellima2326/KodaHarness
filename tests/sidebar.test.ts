@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { organizar, grupoAberto, alternar, projetoDaSelecionada, type OpcoesLista } from "../src/sidebar-logic.ts";
+import { organizar, grupoAberto, alternar, projetoDaSelecionada, proximoNumero, separarPorLugar, type OpcoesLista } from "../src/sidebar-logic.ts";
 
 const DIA = 86_400_000;
 const agora = 100 * DIA;
@@ -61,4 +61,26 @@ test("o projeto só abre sozinho se a sessão está dentro dele e não foi recol
   assert.equal(projetoDaSelecionada(s("a", "/p/loja", 1), "a"), undefined);
   assert.equal(projetoDaSelecionada(s("b", "/p/loja", 1), "a"), "/p/loja");
   assert.equal(projetoDaSelecionada(undefined), undefined);
+});
+
+test("separa este computador das máquinas por SSH (specs/024)", () => {
+  const l = organizar([
+    s("1", "/p/api", 1), s("2", "ssh://m1/p/api", 1), s("3", "ssh://m1/p/site", 0, { live: true }), s("4", "ssh://sumiu/x", 1), s("5", "/p/api", 0, { live: true }),
+  ], base);
+  const r = separarPorLugar(l, ["m2", "m1"], false);
+  assert.deepEqual(r.map((x) => [x.maquina, x.ativas.map((y) => y.localId), x.grupos.map((g) => g.cwd)]), [
+    [undefined, ["5"], ["/p/api"]], ["m2", [], []], ["m1", ["3"], ["ssh://m1/p/api"]], ["sumiu", [], ["ssh://sumiu/x"]],
+  ]);
+  assert.deepEqual(separarPorLugar(l, ["m2", "m1"], true).map((x) => x.maquina), [undefined, "m1", "sumiu"]);
+});
+
+test("sem máquina fica um lugar só; terminal aberto segura a seção (specs/024)", () => {
+  assert.equal(separarPorLugar(organizar(lista, base), [], false).length, 1);
+  assert.deepEqual(separarPorLugar({ ativas: [], grupos: [] }, [], false, ["m1"]).map((x) => x.maquina), [undefined, "m1"]);
+  assert.deepEqual(separarPorLugar({ ativas: [], grupos: [] }, ["m1"], true), []);
+});
+
+test("número do próximo terminal reaproveita o que foi fechado", () => {
+  assert.equal(proximoNumero([]), 1);
+  assert.equal(proximoNumero([1, 3]), 2);
 });

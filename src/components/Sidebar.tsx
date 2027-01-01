@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { FilaPedidos } from "./FilaPedidos";
 import type { PedidoPendente } from "../aprovar-logic";
-import { ChevronDown, FolderOpen, Plus, RefreshCw, Search, GitBranch, Settings, Puzzle, Server, Bot, Pin, EyeOff, History, Columns3, ListChecks, PictureInPicture2, PanelLeft } from "lucide-react";
+import { ChevronDown, FolderOpen, Plus, RefreshCw, Search, GitBranch, Settings, Puzzle, Server, Bot, Pin, EyeOff, History, Columns3, ListChecks, PictureInPicture2, PanelLeft, Laptop, SquareTerminal, X } from "lucide-react";
 import type { EngineId, Session } from "../types";
 import type { Uso } from "../usage-logic";
 import { UsagePanel } from "./UsagePanel";
@@ -9,10 +9,11 @@ import { alternarBarra, fecharGaveta, MAC, mostrarBarra } from "../layout";
 import { AvisoAtualizacao } from "./Atualizacao";
 import { adapterOf, ENGINE_ORDER } from "../engines";
 import { updateSettings, useSettings } from "../settings";
-import { alternar, grupoAberto, organizar, projetoDaSelecionada } from "../sidebar-logic";
+import { alternar, grupoAberto, organizar, projetoDaSelecionada, separarPorLugar, type Grupo } from "../sidebar-logic";
+import type { TermMaquina } from "./TerminalMaquina";
 import { raizDoProjeto } from "../projeto-logic";
 import { rotuloDaPasta } from "../remote";
-import { ehRemota, separar } from "../remote-logic";
+import { ehRemota, juntar, separar } from "../remote-logic";
 import { EngineBadge } from "./EngineBadge";
 import { MenuSessao } from "./MenuSessao";
 import type { Marca } from "../sessoes-logic";
@@ -40,7 +41,7 @@ function StatusDot({ s }: { s: Session }) {
 }
 
 export function Sidebar({
-  sessions: todas, selected, home, usos, view, modo, onMarca, onPainel, onRefresh, comparacoes, cmpSel, pedidos, onResponder, ...sair
+  sessions: todas, selected, home, usos, view, modo, onMarca, onPainel, onRefresh, comparacoes, cmpSel, pedidos, onResponder, terminais, termSel, onFecharTerminal, ...sair
 }: {
   /** Ao lado da conversa, fora da tela ou por cima dela (specs/022). */
   modo: "lado" | "fora" | "gaveta";
@@ -63,6 +64,12 @@ export function Sidebar({
   onCmp: (id: string) => void;
   pedidos: PedidoPendente[];
   onResponder: (p: PedidoPendente, escolha: "allow" | "always" | "deny") => void;
+  /** Terminais abertos direto nas máquinas por SSH (specs/024). */
+  terminais: TermMaquina[];
+  termSel?: string;
+  onNovoTerminal: (maquina: string) => void;
+  onTerminal: (id: string) => void;
+  onFecharTerminal: (id: string) => void;
 }) {
   // O que leva a outra tela ou abre uma janela fecha a gaveta.
   const onSelect = (id: string) => { fecharGaveta(); sair.onSelect(id); };
@@ -71,6 +78,8 @@ export function Sidebar({
   const onView: typeof sair.onView = (v) => { fecharGaveta(); sair.onView(v); };
   const onNewCmp = () => { fecharGaveta(); sair.onNewCmp(); };
   const onCmp = (id: string) => { fecharGaveta(); sair.onCmp(id); };
+  const onNovoTerminal = (m: string) => { fecharGaveta(); sair.onNovoTerminal(m); };
+  const onTerminal = (id: string) => { fecharGaveta(); sair.onTerminal(id); };
   // Ctrl+Shift+P abre a fila de pedidos, que mora aqui: a barra precisa estar à vista.
   useEffect(() => {
     const k = (e: KeyboardEvent) => {
@@ -123,6 +132,17 @@ export function Sidebar({
   );
   const active = lista.ativas;
   const buscando = q.trim().length > 0;
+  // Este computador e cada máquina por SSH (specs/024). Sem máquina, a barra fica como sempre foi.
+  const lugares = separarPorLugar(lista, settings.machines.map((m) => m.id), buscando, terminais.map((t) => t.maquina));
+  const separado = settings.machines.length > 0 || lugares.some((l) => l.maquina);
+  const [fechados, setFechados] = useState<string[]>(() => {
+    try { return JSON.parse(localStorage.getItem("koda.lugares.fechados") ?? "[]"); } catch { return []; }
+  });
+  const alternarLugar = (id: string) => {
+    const n = alternar(fechados, id);
+    localStorage.setItem("koda.lugares.fechados", JSON.stringify(n));
+    setFechados(n);
+  };
 
   // O painel de uso segue o agente da sessão aberta (ou o padrão).
   const engineUso: EngineId = sessions.find((s) => s.localId === selected)?.engine ?? settings.defaultEngine;
@@ -146,6 +166,70 @@ export function Sidebar({
         : <span className="row-time">{timeAgo(s.updatedMs)}</span>}
     </button>
   );
+
+  const grupo = ({ cwd, sessoes: list, fixado }: Grupo<Session>) => {
+    const aberto = grupoAberto(cwd, abertos, buscando, cwdSelecionada);
+    const branch = list.find((s) => s.cwd === cwd && s.branch)?.branch;
+    return (
+      <div className="group" key={cwd}>
+        <div className="group-head-wrap">
+          <button className="group-head" onClick={() => { alternarGrupo(cwd, aberto); setRecolhidoEm(aberto ? selected : undefined); }} title={cwd}>
+            <ChevronDown size={13} className={`chev ${aberto ? "open" : ""}`} />
+            {fixado ? <Pin size={12} className="pin-on" /> : <FolderOpen size={13} />}
+            <span className="group-name">{projectName(cwd, home)}</span>
+            {!separado && rotuloDaPasta(cwd) && <span className="mach-tag" title={separar(cwd).path}><Server size={10} /> {rotuloDaPasta(cwd)}</span>}
+            {branch && <span className="branch" title={branch}><GitBranch size={11} /><span>{branch}</span></span>}
+            <span className="count">{list.length}</span>
+          </button>
+          <span className="group-acts">
+            <button className="icon-btn" title="Novo agente neste projeto" onClick={() => onNew(cwd)}><Plus size={13} /></button>
+            <button className="icon-btn" title={fixado ? "Desafixar" : "Fixar no topo"} onClick={() => mudarLista("fixados", cwd)}><Pin size={12} /></button>
+            <button className="icon-btn" title={list.length ? "Esconder este projeto (volta em Configurações)" : "Tirar da lista (a pasta continua no disco)"} onClick={() => mudarLista(!list.length && projetos.includes(cwd) ? "projetos" : "escondidos", cwd)}><EyeOff size={12} /></button>
+          </span>
+        </div>
+        {aberto && list.slice(0, 30).map(row)}
+      </div>
+    );
+  };
+
+  const secao = ({ maquina: id, ativas, grupos }: (typeof lugares)[number]) => {
+    const m = id ? settings.machines.find((x) => x.id === id) : undefined;
+    const nome = id ? m?.name ?? "máquina removida" : "Neste computador";
+    const aberto = buscando || !fechados.includes(id ?? "");
+    const guardadas = grupos.reduce((n, g) => n + g.sessoes.length, 0);
+    return (
+      <section className="lugar" key={id ?? ""} aria-label={nome}>
+        <div className="lugar-head">
+          <button className="lugar-nome" aria-expanded={aberto} title={m ? `${m.name} · SSH · ${m.target}` : nome} onClick={() => alternarLugar(id ?? "")}>
+            <ChevronDown size={13} className={`chev ${aberto ? "open" : ""}`} />
+            {id ? <Server size={13} /> : <Laptop size={13} />}
+            <span>{nome}</span>
+            {id && <small>SSH</small>}
+            {!aberto && guardadas > 0 && <span className="count">{guardadas}</span>}
+          </button>
+          {m && <button className="icon-btn sm" title={`Abrir um terminal em ${m.name}`} aria-label={`Abrir um terminal em ${m.name}`} onClick={() => onNovoTerminal(m.id)}><SquareTerminal size={14} /></button>}
+          {m && <button className="icon-btn sm" title={`Nova sessão em ${m.name}`} aria-label={`Nova sessão em ${m.name}`} onClick={() => onNew(juntar(m.id, m.lastDir || m.home || "/"))}><Plus size={14} /></button>}
+          {!id && !buscando && <button className="btn-link" title="Criar uma pasta nova, já com git" onClick={onNovoProjeto}><Plus size={12} /> Novo</button>}
+        </div>
+        {id && terminais.filter((t) => t.maquina === id).map((t) => (
+          <div key={t.id} className="row-wrap">
+            <button className={`row ${termSel === t.id ? "sel" : ""}`} onClick={() => onTerminal(t.id)}>
+              <SquareTerminal size={14} className="cmp-row-ico" />
+              <span className="row-title">Terminal {t.n}</span>
+            </button>
+            <button className="term-x" title="Fechar o terminal (encerra o que estiver rodando nele)" aria-label={`Fechar o terminal ${t.n}`} onClick={() => onFecharTerminal(t.id)}><X size={11} /></button>
+          </div>
+        ))}
+        {ativas.length > 0 && (
+          <div className="group">
+            <div className="group-head static">Ativas</div>
+            {ativas.map(row)}
+          </div>
+        )}
+        {aberto && grupos.map(grupo)}
+      </section>
+    );
+  };
 
   return (
     <aside className={`sidebar ${modo}`} tabIndex={-1}>
@@ -191,42 +275,23 @@ export function Sidebar({
             })}
           </div>
         )}
-        {active.length > 0 && (
-          <div className="group">
-            <div className="group-head static">Ativas</div>
-            {active.map(row)}
-          </div>
-        )}
-        {!buscando && (
-          <div className="proj-head">
-            <span>Projetos</span>
-            <button className="btn-link" title="Criar uma pasta nova, já com git" onClick={onNovoProjeto}><Plus size={12} /> Novo</button>
-          </div>
-        )}
-        {lista.grupos.map(({ cwd, sessoes: list, fixado }) => {
-          const aberto = grupoAberto(cwd, abertos, buscando, cwdSelecionada);
-          const branch = list.find((s) => s.cwd === cwd && s.branch)?.branch;
-          return (
-            <div className="group" key={cwd}>
-              <div className="group-head-wrap">
-                <button className="group-head" onClick={() => { alternarGrupo(cwd, aberto); setRecolhidoEm(aberto ? selected : undefined); }} title={cwd}>
-                  <ChevronDown size={13} className={`chev ${aberto ? "open" : ""}`} />
-                  {fixado ? <Pin size={12} className="pin-on" /> : <FolderOpen size={13} />}
-                  <span className="group-name">{projectName(cwd, home)}</span>
-                  {rotuloDaPasta(cwd) && <span className="mach-tag" title={separar(cwd).path}><Server size={10} /> {rotuloDaPasta(cwd)}</span>}
-                  {branch && <span className="branch" title={branch}><GitBranch size={11} /><span>{branch}</span></span>}
-                  <span className="count">{list.length}</span>
-                </button>
-                <span className="group-acts">
-                  <button className="icon-btn" title="Novo agente neste projeto" onClick={() => onNew(cwd)}><Plus size={13} /></button>
-                  <button className="icon-btn" title={fixado ? "Desafixar" : "Fixar no topo"} onClick={() => mudarLista("fixados", cwd)}><Pin size={12} /></button>
-                  <button className="icon-btn" title={list.length ? "Esconder este projeto (volta em Configurações)" : "Tirar da lista (a pasta continua no disco)"} onClick={() => mudarLista(!list.length && projetos.includes(cwd) ? "projetos" : "escondidos", cwd)}><EyeOff size={12} /></button>
-                </span>
+        {separado ? lugares.map(secao) : (
+          <>
+            {active.length > 0 && (
+              <div className="group">
+                <div className="group-head static">Ativas</div>
+                {active.map(row)}
               </div>
-              {aberto && list.slice(0, 30).map(row)}
-            </div>
-          );
-        })}
+            )}
+            {!buscando && (
+              <div className="proj-head">
+                <span>Projetos</span>
+                <button className="btn-link" title="Criar uma pasta nova, já com git" onClick={onNovoProjeto}><Plus size={12} /> Novo</button>
+              </div>
+            )}
+            {lista.grupos.map(grupo)}
+          </>
+        )}
         {lista.grupos.length === 0 && active.length === 0 && (buscando || lista.antigas > 0 || comparacoes.length === 0) && (
           <div className="side-empty">{buscando ? "Nenhuma sessão encontrada." : lista.antigas ? `Nada nos últimos ${dias} dias.` : "Nenhuma sessão."}</div>
         )}

@@ -33,6 +33,7 @@ App desktop (Tauri 2 + React + Rust) para várias sessões de agentes de código
 - Nome/cor de sessão: `sessoes-logic.ts`, aplicados só na cópia que vai para a tela (`commit`)
 - Conversa: `acoes-logic.ts` agrupa ações seguidas. Seletores: `components/Select.tsx` abre no `<body>` (`lista-logic.ts`). Modelos do agy/OpenCode: `modelos.ts`
 - O agy sem terminal nega sozinho e responde `SUCCESS` com `denied_actions`: vira aviso (`avisoNegadoAgy`)
+- Barra por lugar (specs/024): `separarPorLugar` em `sidebar-logic.ts` (este computador e cada máquina por SSH); terminal sem sessão em `components/TerminalMaquina.tsx`, com a lista no `App`
 - Projetos (specs/014): `projeto-logic.ts` (worktree → pasta principal, recentes), `commit-logic.ts`, `components/NewProject.tsx`
 - Abrir programas de fora: sempre `ambiente::comando` (ou `limpar_pty` no terminal), nunca `Command::new` direto; tira as variáveis do AppImage (`src-tauri/src/ambiente.rs`)
 - Publicar versões (specs/021): `.github/workflows/publicar.yml` + `scripts/publicar.mjs` + `scripts/publicar-logic.mjs` (puro, testado). Merge na `devel` → canal Devel (`X.Y.1001+`); tag `v*` → rascunho do Estável. Estável sempre sobe o MENOR, e a `devel` precisa receber esse número
