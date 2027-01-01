@@ -1,5 +1,5 @@
 import { structuredPatch } from "diff";
-import type { EngineId, FilePatch, Item, Option, Session } from "../types";
+import type { EngineId, FilePatch, Item, Option, Session, SlashCommand } from "../types";
 import type { EngineSettings } from "../settings";
 import type { EventoBruto } from "../notify-logic";
 import type { Uso } from "../usage-logic";
@@ -48,6 +48,8 @@ export interface Adapter {
   setOption?(s: Session, key: "model" | "permissionMode", value: string, ctx: Ctx): void;
   onLine(s: Session, msg: any, fx: Effects, ctx: Ctx): Session;
   onExit?(s: Session): void;
+  /** Comandos "/" antes de o agente subir (ele só sobe na primeira mensagem). */
+  listarComandos?(s: Session): Promise<SlashCommand[]>;
 }
 
 /* ---------- utilidades comuns aos adaptadores ---------- */

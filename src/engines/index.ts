@@ -4,12 +4,14 @@ import { IS_WINDOWS, type Adapter } from "./base";
 import { claude } from "./claude";
 import { agy } from "./agy";
 import { makeAcp } from "./acp";
+import { comandosDoOpencode } from "../agents";
 
 export const opencode = makeAcp({
   id: "opencode", label: "OpenCode", badge: "O", color: "#f5b84a",
   blurb: "Agente aberto com vários provedores, incluindo modelos grátis do OpenCode Zen.",
   program: "opencode", args: ["acp"],
   installHint: IS_WINDOWS ? "npm i -g opencode-ai" : "curl -fsSL https://opencode.ai/install | bash",
+  listarComandos: (s) => comandosDoOpencode(s.cwd),
 });
 
 export const codex = makeAcp({

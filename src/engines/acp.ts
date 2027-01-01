@@ -95,12 +95,14 @@ function handleUpdate(s: Session, u: any): Session {
 export function makeAcp(o: {
   id: EngineId; label: string; badge: string; color: string; blurb: string;
   program: string; args: string[]; installHint: string;
+  listarComandos?: Adapter["listarComandos"];
 }): Adapter {
   return {
     id: o.id, label: o.label, badge: o.badge, color: o.color, blurb: o.blurb,
     defaultProgram: o.program, installHint: o.installHint,
     persist: true,
     restartOnOptionChange: false,
+    listarComandos: o.listarComandos,
     models: [{ id: "default", label: "Padrão", hint: "O modelo configurado no agente", icon: Sparkles }],
     modes: [
       { id: "default", label: "Padrão", hint: "Modo padrão do agente", icon: Hammer },

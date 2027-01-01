@@ -5,9 +5,9 @@
 import { invoke } from "@tauri-apps/api/core";
 import { getSettings, parseEnv } from "./settings";
 import { maquina, remoteDe, testarMaquina, type RemoteOpts } from "./remote";
-import { juntar, separar } from "./remote-logic";
+import { juntar, programaRemoto, separar } from "./remote-logic";
 import {
-  agyLoginAntigo, argsAdd, argsRemover, chavesOpencode, lerSkills, mcpAgy, mcpClaude, mcpCodex, mcpOpencode,
+  agyLoginAntigo, argsAdd, argsRemover, caminhoApiOpencode, chavesOpencode, comandosOpencode, lerSkills, mcpAgy, mcpClaude, mcpCodex, mcpOpencode,
   situacao, type Agente, type Comando, type NovoServidorMcp, type ServidorMcp, type Situacao, type Sondagem,
 } from "./agents-logic";
 
@@ -165,4 +165,30 @@ export async function skillsAgy(pasta: string): Promise<Comando[]> {
     program: "sh", args: ["-c", SKILLS, "sh", separar(pasta).path], cwd: null, env: null, remote,
   });
   return lerSkills(r.stdout);
+}
+
+/* ---------------- comandos "/" do OpenCode ---------------- */
+
+/**
+ * Pergunta a lista ao OpenCode sem abrir sessão nem usar modelo. Numa pasta que ele ainda não abriu,
+ * a primeira resposta vem incompleta: repete até duas respostas iguais (no máximo 5).
+ */
+export async function comandosDoOpencode(pasta: string): Promise<Comando[]> {
+  const { path, remote, maquina: m } = remoteDe(pasta);
+  const cfg = getSettings().engines.opencode;
+  const program = m ? programaRemoto(cfg.program || "opencode", m.bins ?? {}).programa : cfg.program || "opencode";
+  const env = parseEnv(cfg.env, m ? m.home || "~" : await invoke<string>("home_dir"));
+  const pedir = (oque: "command" | "skill") =>
+    invoke<Out>("run_capture", { program, args: ["api", "get", caminhoApiOpencode(oque, path)], cwd: null, env, remote }).then((r) => r.stdout);
+  let antes = "", lista: Comando[] = [];
+  for (let i = 0; i < 5; i++) {
+    if (i) await new Promise((ok) => setTimeout(ok, 1000));
+    const nova = comandosOpencode(await pedir("command"), await pedir("skill"));
+    if (!nova) break; // versão sem essa API, ou pasta que não existe
+    lista = nova;
+    const agora = nova.map((c) => c.name).join("\n");
+    if (agora === antes) break;
+    antes = agora;
+  }
+  return lista;
 }
