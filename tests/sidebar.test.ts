@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { organizar, grupoAberto, alternar, projetoDaSelecionada, proximoNumero, separarPorLugar, type OpcoesLista } from "../src/sidebar-logic.ts";
+import { organizar, grupoAberto, alternar, cortarLista, faixaDeTempo, projetoDaSelecionada, proximoNumero, separarPorLugar, type OpcoesLista } from "../src/sidebar-logic.ts";
 
 const DIA = 86_400_000;
 const agora = 100 * DIA;
@@ -83,4 +83,28 @@ test("sem máquina fica um lugar só; terminal aberto segura a seção (specs/02
 test("número do próximo terminal reaproveita o que foi fechado", () => {
   assert.equal(proximoNumero([]), 1);
   assert.equal(proximoNumero([1, 3]), 2);
+});
+
+test("projeto com muita sessão mostra as recentes e a que está aberta (specs/029)", () => {
+  const l = Array.from({ length: 20 }, (_, i) => ({ localId: `s${i}` }));
+  const ids = (r: { linhas: { localId: string }[] }) => r.linhas.map((x) => x.localId);
+  assert.deepEqual(ids(cortarLista(l, 5)), ["s0", "s1", "s2", "s3", "s4"]);
+  assert.equal(cortarLista(l, 5).resto, 15);
+  const com = cortarLista(l, 5, "s12");
+  assert.deepEqual([ids(com).at(-1), com.linhas.length, com.resto], ["s12", 6, 14]);
+  assert.equal(cortarLista(l, 5, "s2").linhas.length, 5);
+  assert.deepEqual([cortarLista(l.slice(0, 6), 5).linhas.length, cortarLista(l.slice(0, 6), 5).resto], [6, 0]);
+  assert.equal(cortarLista(l, Infinity).linhas.length, 20);
+  assert.deepEqual(cortarLista([], 5), { linhas: [], resto: 0 });
+});
+
+test("faixas de tempo seguem o calendário", () => {
+  const agora = new Date(2027, 0, 10, 1, 0).getTime();
+  const em = (d: number, h: number) => faixaDeTempo(new Date(2027, 0, d, h).getTime(), agora);
+  assert.equal(em(10, 0), "Hoje");
+  assert.equal(em(11, 0), "Hoje"); // relógio adiantado
+  assert.equal(em(9, 23), "Ontem");
+  assert.equal(em(8, 23), "Últimos 7 dias");
+  assert.equal(em(3, 12), "Últimos 30 dias");
+  assert.equal(em(-25, 12), "Mais antigas");
 });
