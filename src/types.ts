@@ -86,6 +86,8 @@ export interface Session {
   turnStartMs?: number;
   /** Tokens e custo informados pelo agente (specs/008). */
   gasto?: import("./gasto-logic").Gasto;
+  /** Medida de tokens por segundo do turno em andamento (specs/027). */
+  ritmo?: import("./ritmo-logic").Ritmo;
   /** Claude por assinatura (custo é o equivalente na API). */
   assinatura?: boolean;
   /** Issue do GitHub que originou a sessão (specs/009). */

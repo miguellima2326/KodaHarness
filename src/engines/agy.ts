@@ -2,7 +2,8 @@ import { Sparkles, FilePen, Map as MapIcon, ShieldOff, Wand2 } from "lucide-reac
 import { endTurn, flush, IS_WINDOWS, type Adapter } from "./base";
 import { skillsAgy } from "../agents";
 import { avisoNegadoAgy } from "../agents-logic";
-import { somarAgy } from "../gasto-logic";
+import { comVelocidade, somarAgy } from "../gasto-logic";
+import { escreveu, parou, velocidadeDoTurno } from "../ritmo-logic";
 import { cacheCommands } from "../settings";
 
 /** Antigravity CLI (`agy`): stream-json próprio, com eventos `step_update`. */
@@ -63,7 +64,8 @@ export const agy: Adapter = {
         const u = msg.step_update ?? {};
         const id = `agy-${u.step_index}`;
         if (u.step_type === "agent_response") {
-          const next = u.text_delta ? { ...s, streaming: s.streaming + u.text_delta } : s;
+          const ritmo = u.text_delta ? escreveu(s.ritmo, u.text_delta.length, Date.now()) : s.ritmo;
+          const next = { ...s, ritmo: u.state === "DONE" ? parou(ritmo, ritmo?.ultimo ?? 0) : ritmo, streaming: s.streaming + (u.text_delta ?? "") };
           return u.state === "DONE" ? flush(next) : next;
         }
         if (u.step_type === "tool") {
@@ -85,7 +87,12 @@ export const agy: Adapter = {
         // Se nada veio em streaming, usa a resposta final.
         if (!s.streaming && r.response && !s.items.some((i, k) => k === s.items.length - 1 && i.kind === "text"))
           next = { ...s, streaming: r.response };
-        if (r.usage) next = { ...next, gasto: somarAgy(next.gasto, r.usage) };
+        if (r.usage) {
+          const g = somarAgy(next.gasto, r.usage);
+          // O raciocínio não chega em pedaços: fica fora dos tokens e do tempo.
+          const escritos = g.saida - (next.gasto?.saida ?? 0) - (g.raciocinio - (next.gasto?.raciocinio ?? 0));
+          next = { ...next, gasto: comVelocidade(g, velocidadeDoTurno(s.ritmo, escritos)) };
+        }
         return { ...endTurn(next, fx, ok ? avisoNegadoAgy(r.denied_actions) : r.error || `agy: ${r.status}`), remoteId: r.conversation_id ?? s.remoteId };
       }
     }

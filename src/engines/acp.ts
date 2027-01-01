@@ -1,9 +1,10 @@
 import { Sparkles, Hammer, Map as MapIcon } from "lucide-react";
-import { promptAcp, usoAcp } from "../gasto-logic";
+import { comVelocidade, promptAcp, usoAcp } from "../gasto-logic";
 import type { EngineId, Option, Session } from "../types";
 import { cacheCommands, cacheModels, cachedModels } from "../settings";
 import { separar } from "../remote-logic";
 import { endTurn, flush, makePatch, textOf, type Adapter, type Ctx, type Effects } from "./base";
+import { parou, ritmoAcp, velocidadeDoTurno } from "../ritmo-logic";
 import { motivoDoErro } from "../erro-acp-logic";
 
 /**
@@ -193,7 +194,7 @@ export function makeAcp(o: {
             return q.length ? next : { ...next, status: "idle" };
           }
           case "prompt":
-            s = { ...s, gasto: promptAcp(s.gasto, res.usage) };
+            s = { ...s, gasto: comVelocidade(promptAcp(s.gasto, res.usage), velocidadeDoTurno(s.ritmo, res.usage?.outputTokens)) };
             return endTurn(s, fx, res.stopReason === "refusal" ? "O agente recusou o pedido." : undefined);
         }
         return s;
@@ -204,7 +205,7 @@ export function makeAcp(o: {
         const tc = msg.params?.toolCall ?? {};
         fx.notify = { kind: "permission", tool: tc.title ?? tc.kind, input: tc.rawInput, requestId: JSON.stringify(msg.id) };
         return {
-          ...flush(s), status: "waiting",
+          ...flush(s), status: "waiting", ritmo: parou(s.ritmo, Date.now()),
           items: [...flush(s).items, {
             kind: "permission", requestId: JSON.stringify(msg.id), toolName: tc.title ?? tc.kind ?? "ferramenta",
             input: tc.rawInput ?? {}, raw: msg.params?.options,
@@ -216,7 +217,11 @@ export function makeAcp(o: {
         ctx.write({ jsonrpc: "2.0", id: msg.id, error: { code: -32601, message: "Método não suportado pelo Koda" } });
         return s;
       }
-      if (msg.method === "session/update") return handleUpdate(s, msg.params?.update ?? {});
+      if (msg.method === "session/update") {
+        const u = msg.params?.update ?? {};
+        // Ao retomar, o agente reenvia o histórico: aquilo não é velocidade.
+        return handleUpdate(r.ready ? { ...s, ritmo: ritmoAcp(s.ritmo, u, Date.now()) } : s, u);
+      }
       return s;
     },
   };

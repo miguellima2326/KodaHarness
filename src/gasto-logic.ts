@@ -7,6 +7,7 @@
  */
 
 import { raizDoProjeto } from "./projeto-logic.ts";
+import { fmtVelocidade } from "./ritmo-logic.ts";
 
 export type Gasto = {
   entrada: number;
@@ -25,6 +26,8 @@ export type Gasto = {
   /** Tamanho do contexto logo depois de um /compact (vale até o próximo turno terminar). */
   posCompact?: number;
   turnos: number;
+  /** Tokens por segundo do último turno que deu para medir (specs/027). */
+  velocidade?: number;
   ultimo?: { tokens: number; custo?: number };
   em: number;
   /** Antigravity: totais já contados (ele informa o acumulado da conversa). */
@@ -157,15 +160,20 @@ export function fmtCusto(v: number): string {
 export const pctContexto = (g?: Gasto) => (g?.contexto && g.contexto.janela ? Math.min(100, Math.round((g.contexto.usado / g.contexto.janela) * 100)) : null);
 export const LIMITE_CONTEXTO = 80;
 
-/** Linha curta do cabeçalho: "1,2 mi tokens · US$ 0,42 · contexto 62%". */
-export function resumoGasto(g?: Gasto): string {
-  if (!temDados(g)) return "";
+/** A velocidade medida entra no gasto; sem medida, fica a anterior. */
+export const comVelocidade = (g: Gasto, v?: number): Gasto => (v === undefined ? g : { ...g, velocidade: v });
+
+/** Linha curta do cabeçalho: "1,2 mi tokens · US$ 0,42 · contexto 62% · 48 t/s". `aoVivo` é a estimativa do turno em andamento. */
+export function resumoGasto(g?: Gasto, aoVivo?: number): string {
+  const velocidade = aoVivo !== undefined ? `~${fmtVelocidade(aoVivo)}` : g?.velocidade ? fmtVelocidade(g.velocidade) : undefined;
+  if (!temDados(g)) return velocidade ?? "";
   const partes: string[] = [];
   const t = totalTokens(g!);
   if (t) partes.push(`${fmtTokens(t)} tokens`);
   if (g!.custo != null) partes.push(fmtCusto(g!.custo));
   const p = pctContexto(g);
   if (p != null) partes.push(`contexto ${p}%`);
+  if (velocidade) partes.push(velocidade);
   return partes.join(" · ");
 }
 
