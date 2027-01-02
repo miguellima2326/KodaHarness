@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { emit, listen } from "@tauri-apps/api/event";
-import { Power, FolderOpen, GitBranch, Plus, SquareTerminal, GitCompareArrows, X, Server, Play, Square, Wrench, ExternalLink, Loader2, Check, AlertCircle, Columns3, Clock, Pencil, Zap } from "lucide-react";
+import { Globe, Power, FolderOpen, GitBranch, Plus, SquareTerminal, GitCompareArrows, X, Server, Play, Square, Wrench, ExternalLink, Loader2, Check, AlertCircle, Columns3, Clock, Pencil, Zap } from "lucide-react";
 import { TerminalPane, closeTerminal, rodarNoTerminal } from "./components/Terminal";
 import { TerminalMaquina, type TermMaquina } from "./components/TerminalMaquina";
 import { proximoNumero } from "./sidebar-logic";
@@ -24,6 +24,8 @@ import { carregarPreparacao, copiarArquivos, rodarEsperando, rodarServidor } fro
 import { worktreeInfo } from "./git";
 import type { Preparacao } from "./worktree-logic";
 import { ChangesPanel } from "./components/Changes";
+import { PainelNavegador } from "./components/Navegador";
+import { useNavegador } from "./navegador";
 import { Sidebar, projectName } from "./components/Sidebar";
 import { MessageItem, Markdown, GrupoDeAcoes } from "./components/Message";
 import { agrupar } from "./acoes-logic";
@@ -997,6 +999,9 @@ function usePref(key: string, init: string): [string, (v: string) => void] {
   return [v, (n: string) => { localStorage.setItem(key, n); setV(n); }];
 }
 
+/** Conversas com o navegador à vista. Não fica guardado: abrir o Koda não abre navegadores. */
+const navAbertos = new Set<string>();
+
 function Chat({
   s, home, alteracoes, compacto, showThinking, onSend, onEnviar, onAgora, onTirarDaFila, onFila, onTarefaNova, onMarca, onAnswer, onInterrupt, onStop, onEncerrar, onOption, onNotice, onPreparar, onSeguir, onFecharPrep, onCancelarPrep, cmp, onVoltarCmp,
 }: {
@@ -1087,11 +1092,19 @@ function Chat({
     setJaPorCima(n.porCima);
     if (n.ligado !== (showChanges === "1")) setShowChanges(n.ligado ? "1" : "0");
   }
-  const cima = alteracoes === "cima" && porCima;
-  const verAlteracoes = alteracoes === "cima" ? porCima : showChanges === "1";
-  const esconderCima = () => { if (cima) { setPorCima(false); setTimeout(focarCaixa); } };
+  // O navegador usa o mesmo lugar das alterações; enquanto ele está à vista, elas esperam (specs/030).
+  const temNavegador = !!useNavegador().info?.pronto && !separar(s.cwd).machineId;
+  const [navLigado, setNavLigado] = useState(() => navAbertos.has(s.localId));
+  const verNavegador = navLigado && temNavegador;
+  const ligarNavegador = (v: boolean) => { if (v) navAbertos.add(s.localId); else navAbertos.delete(s.localId); setNavLigado(v); };
+  const cima = alteracoes === "cima" && (porCima || verNavegador);
+  const verAlteracoes = !verNavegador && (alteracoes === "cima" ? porCima : showChanges === "1");
+  const esconderCima = () => { if (cima) { ligarNavegador(false); setPorCima(false); setTimeout(focarCaixa); } };
   const alternarAlteracoes = () => {
-    if (alteracoes === "lado") setShowChanges(verAlteracoes ? "0" : "1");
+    if (verNavegador) {
+      ligarNavegador(false);
+      if (alteracoes === "lado") setShowChanges("1"); else { setPorCima(true); setJaPorCima(true); }
+    } else if (alteracoes === "lado") setShowChanges(verAlteracoes ? "0" : "1");
     else if (cima) esconderCima();
     else { setPorCima(true); setJaPorCima(true); }
   };
@@ -1228,6 +1241,7 @@ function Chat({
         {!compacto && raiz && <button className="icon-btn" title="Preparação do projeto" onClick={() => setPrepAberta(true)}><Wrench size={15} /></button>}
         {!compacto && <button className={`icon-btn ${showTerm === "1" ? "on" : ""}`} title="Terminal (Ctrl+')" onClick={alternarTerm}><SquareTerminal size={16} /></button>}
         <button className={`icon-btn ${verAlteracoes ? "on" : ""}`} title="Alterações (Ctrl+Shift+G)" onClick={alternarAlteracoes}><GitCompareArrows size={16} /></button>
+        {temNavegador && <button className={`icon-btn ${verNavegador ? "on" : ""}`} title={verNavegador ? "Esconder o navegador" : "Navegador"} onClick={() => ligarNavegador(!verNavegador)}><Globe size={16} /></button>}
         {!compacto && s.live && <button className="icon-btn" title="Encerrar e fechar a conversa (ela continua no projeto)" onClick={onEncerrar}><Power size={15} /></button>}
         {compacto && <MenuMais acoes={mais} />}
       </header>
@@ -1308,6 +1322,7 @@ function Chat({
         </div>
       )}
       </div>
+      {verNavegador && <PainelNavegador pasta={s.cwd} modo={alteracoes} inicial={run?.urls[0]} onClose={() => { ligarNavegador(false); setTimeout(focarCaixa); }} />}
       {(verAlteracoes || (alteracoes === "cima" && jaPorCima)) && (
         <ChangesPanel
           modo={!verAlteracoes ? "guardado" : alteracoes}

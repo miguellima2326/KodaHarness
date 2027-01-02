@@ -4,16 +4,17 @@ import { invoke } from "@tauri-apps/api/core";
 import {
   X, Puzzle, Store, Server, Link2, Search, RefreshCw, Download, Trash2, ArrowUpCircle, Plus,
   CheckCircle2, AlertTriangle, PauseCircle, Loader2,
-  LogIn, TerminalSquare,
+  Globe, LogIn, TerminalSquare,
 } from "lucide-react";
 import { useSettings, parseEnv } from "../settings";
 import { Select } from "./Select";
 import { adapterOf } from "../engines";
 import { AGENTES, addNoTerminal, argsAdd, comandoLoginMcp, lerEnv, linhaDeComando, validarMcp, type Agente, type NovoServidorMcp, type ServidorMcp } from "../agents-logic";
+import { AbaNavegador } from "./Navegador";
 import { TerminalPane, closeTerminal } from "./Terminal";
 import { adicionarMcp, listarMcp, pastaDoTerminal, removerMcp, type Onde } from "../agents";
 
-type Tab = "instalados" | "loja" | "fontes" | "mcp";
+type Tab = "instalados" | "loja" | "fontes" | "mcp" | "navegador";
 interface Out { code: number | null; stdout: string; stderr: string }
 
 interface Installed { id: string; version?: string; scope: string; enabled: boolean; projectPath?: string }
@@ -90,6 +91,7 @@ export function ExtensionsView({ home, onClose }: { home: string; onClose: () =>
     { id: "loja", label: "Marketplace", icon: Store, count: available?.length },
     { id: "fontes", label: "Fontes", icon: Link2, count: markets?.length },
     { id: "mcp", label: "Servidores MCP", icon: Server },
+    { id: "navegador", label: "Navegador", icon: Globe },
   ];
 
   return (
@@ -180,6 +182,7 @@ export function ExtensionsView({ home, onClose }: { home: string; onClose: () =>
           )}
 
           {tab === "fontes" && <Markets markets={markets} busy={busy} act={act} reload={async () => { await loadMarkets(); await loadPlugins(); }} />}
+          {tab === "navegador" && <AbaNavegador />}
           {tab === "mcp" && <McpTab home={home} toast={(ok, text) => setToast({ ok, text })} />}
         </div>
       </div>
