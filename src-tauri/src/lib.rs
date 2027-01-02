@@ -23,6 +23,17 @@ fn home_dir() -> String {
     dirs::home_dir().map(|p| p.to_string_lossy().into()).unwrap_or_default()
 }
 
+/// Página do navegador integrado não chama o Koda, venha de onde vier.
+fn so_do_koda(f: impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static) -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static {
+    move |i| {
+        if navegador::e_pagina(i.message.webview_ref().label()) {
+            i.resolver.reject("não permitido");
+            return true;
+        }
+        f(i)
+    }
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     #[cfg(target_os = "linux")]
@@ -42,9 +53,10 @@ pub fn run() {
         .manage(navegador::Navegador::default())
         .setup(|app| {
             atualizacao::limpar_cache(app.handle());
+            navegador::limpar_antigo(app.handle());
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![
+        .invoke_handler(so_do_koda(tauri::generate_handler![
             home_dir,
             history::list_sessions,
             history::load_session,
@@ -91,22 +103,19 @@ pub fn run() {
             celular::celular_publicar,
             celular::celular_resultado,
             celular::celular_cores,
-            navegador::navegador_info,
-            navegador::navegador_baixar,
-            navegador::navegador_cancelar,
-            navegador::navegador_remover,
-            navegador::navegador_abrir,
-            navegador::navegador_enviar,
+            navegador::navegador_mostrar,
+            navegador::navegador_posicionar,
             navegador::navegador_ir,
-            navegador::navegador_copiar,
+            navegador::navegador_abas,
+            navegador::navegador_travar,
             navegador::navegador_fechar,
             navegador::navegador_apagar_logins,
             navegador::navegador_agente_ligar,
             navegador::navegador_agente_decidir,
             navegador::navegador_agente_parou,
             navegador::navegador_controle,
-            navegador::navegador_sites,
-        ])
+            navegador::navegador_esquecer_sites,
+        ]))
         // Fechou a janela principal: o ícone e o painel flutuantes não ficam sozinhos (specs/013).
         .on_window_event(|w, e| {
             if w.label() == "main" && matches!(e, WindowEvent::Destroyed) {
@@ -123,7 +132,6 @@ pub fn run() {
             if let RunEvent::Exit = event {
                 engine::kill_all(&app.state::<engine::Engines>());
                 pty::kill_all(&app.state::<pty::Terms>());
-                navegador::encerrar(app);
                 atualizacao::reabrir_se_preciso(app);
             }
         });

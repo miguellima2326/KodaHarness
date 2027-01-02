@@ -1,5 +1,7 @@
 # 031 · O agente usa o navegador
 
+> O motor mudou em specs/032: a página agora é nativa e não há download.
+
 Segunda parte do navegador integrado (specs/030). Pedido do dono: o agente usar o navegador, com "assumir controle".
 
 ## Histórias

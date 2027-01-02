@@ -22,10 +22,11 @@ teste-atualizacao = []
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
-tauri = { version = "2", features = [] }
+# `unstable`: mais de uma webview na mesma janela, para o navegador integrado (specs/032).
+tauri = { version = "2", features = ["unstable"] }
 open = "5"
 tauri-plugin-updater = { version = "2.14", default-features = false, features = ["rustls-tls", "system-proxy"] }
-tokio = { version = "1", features = ["sync", "macros", "time"] }
+tokio = { version = "1", features = ["sync"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
 dirs = "7.0.0"
@@ -39,13 +40,6 @@ base64 = "0.23.1"
 tiny_http = "0.12.0"
 sha2 = "0.11.3"
 if-addrs = "0.16.0"
-# Navegador integrado (specs/030): download, zip do Chrome e o canal de imagens do motor.
-# `reqwest` e `rustls` já vêm com o updater; aqui só ficam acessíveis.
-reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider", "system-proxy"] }
-rustls = { version = "0.23", default-features = false, features = ["ring"] }
-zip = { version = "9", default-features = false, features = ["deflate-flate2-zlib-rs"] }
-tokio-tungstenite = { version = "0.30", default-features = false, features = ["connect"] }
-futures-util = { version = "0.3", default-features = false, features = ["sink"] }
 qrcode = { version = "0.15.0", default-features = false, features = ["svg"] }
 
 
@@ -60,6 +54,9 @@ strip = true
 [target.'cfg(target_os = "linux")'.dependencies]
 zbus = "5"
 libc = "0.2"
+# Os mesmos que o Tauri já usa: imagem da página e janela de login do navegador integrado.
+webkit2gtk = "3.1"
+gtk = "0.19"
 
 [target.'cfg(windows)'.dependencies]
 tauri-winrt-notification = "0.8"

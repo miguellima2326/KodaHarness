@@ -1,60 +1,87 @@
-//! Navegador integrado, opcional (specs/030).
+//! Navegador integrado (specs/032).
 //!
-//! O motor é o agent-browser (Apache-2.0): um programa pequeno que controla um Chrome sem janela e
-//! transmite a página como imagens. Nada disso vem no instalador: a pessoa baixa se quiser.
-//! Cada projeto tem o seu navegador, com perfil próprio, separado do navegador da pessoa.
+//! A página é uma webview do próprio sistema (WebKitGTK, WebView2 ou WKWebView) encaixada na janela
+//! principal, por cima do lugar que a interface reserva. Nada é baixado. Cada projeto tem as suas
+//! abas e os seus logins, separados do navegador da pessoa.
+//!
+//! As páginas não falam com o Koda: o rótulo delas começa com `PREFIXO`, a capacidade do Tauri não as
+//! inclui e `so_do_koda` recusa os comandos.
+//!
+//! Regra daqui: nunca chamar uma webview com `projetos` preso. Ela responde na thread principal, que
+//! pode estar esperando o mesmo cadeado num aviso de carregamento.
 
-use crate::navegador_agentes::Nucleo;
-use futures_util::{SinkExt, StreamExt};
-use serde::Serialize;
-use serde_json::Value;
+use crate::navegador_agentes::{Nucleo, Paginas};
+use serde::Deserialize;
+use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::process::Stdio;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
-use tauri::ipc::Channel;
-use tauri::{AppHandle, Emitter, Manager, State, WebviewWindow};
-use tokio::sync::mpsc::{unbounded_channel, UnboundedReceiver, UnboundedSender};
-use tokio_tungstenite::tungstenite::Message;
+use tauri::webview::{DownloadEvent, NewWindowResponse, PageLoadEvent, WebviewBuilder};
+use tauri::{AppHandle, Emitter, LogicalPosition, LogicalSize, Manager, State, Url, Webview, WebviewUrl, WebviewWindowBuilder};
 
-const MOTOR_VERSAO: &str = "0.45.1";
-const MOTOR_URL: &str = "https://github.com/vercel-labs/agent-browser/releases/download";
-const CHROME_JSON: &str = "https://googlechromelabs.github.io/chrome-for-testing/last-known-good-versions-with-downloads.json";
-const CHROME_URL: &str = "https://storage.googleapis.com/chrome-for-testing-public/";
+const PREFIXO: &str = "nav-";
+/// Cada aba é uma página viva na memória; daí em diante o link abre na aba atual.
+const MAX_ABAS: usize = 8;
+const INICIO: &str = include_str!("navegador_inicio.js");
+const ACOES: &str = include_str!("navegador.js");
 
-/// Arquivo do motor neste sistema e o SHA-256 dele, conferido antes de usar.
-fn motor_do_sistema() -> Option<(&'static str, &'static str)> {
-    Some(match (std::env::consts::OS, std::env::consts::ARCH) {
-        ("linux", "x86_64") => ("agent-browser-linux-x64", "02a8212b11c45807eea77cee4dd3cd394f5b7574106d3b7f9d289fc23b934603"),
-        ("linux", "aarch64") => ("agent-browser-linux-arm64", "dfb777dc8730ed24ddbb9f832265307d3027c302660a04bd6c83f60fc7dc78c3"),
-        ("macos", "aarch64") => ("agent-browser-darwin-arm64", "2d066f18d715ef7e89eb5bd4026cd2a266e9532c9e1dcd07fe018bdf87183fc7"),
-        ("macos", "x86_64") => ("agent-browser-darwin-x64", "8bedfd15ffc822f171ea835272d2afb0524489ecbf1204ea4d52d8c8dcf17e7b"),
-        ("windows", "x86_64") => ("agent-browser-win32-x64.exe", "a90d64f8b010b0fcba570b4835ccbf8e5b6ca3b0ac9bc325ecb03fa96b19fa29"),
-        _ => return None,
-    })
+#[derive(Clone)]
+struct Aba {
+    /// Rótulo da webview.
+    id: String,
+    titulo: String,
+    url: String,
+    carregando: bool,
+    /// Quantas navegações foram pedidas, começaram e viraram download, para saber se um clique levou a algum lugar.
+    pedidas: u64,
+    iniciadas: u64,
+    baixadas: u64,
 }
 
-fn chrome_plataforma() -> &'static str {
-    match (std::env::consts::OS, std::env::consts::ARCH) {
-        ("linux", "aarch64") => "linux-arm64",
-        ("macos", "aarch64") => "mac-arm64",
-        ("macos", _) => "mac-x64",
-        ("windows", _) => "win64",
-        _ => "linux64",
+/// O lugar da página, em pixels da interface.
+#[derive(Deserialize, Clone, Copy, PartialEq)]
+pub struct Lugar {
+    x: f64,
+    y: f64,
+    largura: f64,
+    altura: f64,
+    zoom: f64,
+}
+
+/// Enquanto ninguém mostrou a página, o agente a usa neste tamanho.
+const PADRAO: Lugar = Lugar { x: 0.0, y: 0.0, largura: 1000.0, altura: 700.0, zoom: 1.0 };
+
+impl Lugar {
+    fn rect(&self) -> tauri::Rect {
+        tauri::Rect {
+            position: LogicalPosition::new(self.x.max(0.0), self.y.max(0.0)).into(),
+            size: LogicalSize::new(self.largura.clamp(50.0, 8000.0), self.altura.clamp(50.0, 8000.0)).into(),
+        }
     }
 }
 
 #[derive(Default)]
+struct Projeto {
+    abas: Vec<Aba>,
+    ativa: usize,
+    lugar: Option<Lugar>,
+    visivel: bool,
+    /// O agente está usando: a página ignora o mouse e o teclado da pessoa.
+    travado: bool,
+    /// Quem mostra a página: o número distingue uma tela nova da anterior.
+    tela: u64,
+}
+
+#[derive(Default)]
 pub struct Navegador {
-    /// Quem está mostrando cada projeto: o número distingue uma tela nova da anterior.
-    telas: Mutex<HashMap<String, (u64, UnboundedSender<String>)>>,
-    baixando: Mutex<Option<tauri::async_runtime::JoinHandle<Result<(), String>>>>,
+    projetos: Mutex<HashMap<String, Projeto>>,
+    muda: Condvar,
+    /// Uma criação por vez: a tela e o agente podem abrir o mesmo projeto juntos.
+    abrindo: Mutex<()>,
     agentes: std::sync::OnceLock<Arc<Nucleo>>,
-    /// Só há o que encerrar na saída se algum navegador foi aberto.
-    usado: AtomicBool,
 }
 
 /* ---------------- pastas ---------------- */
@@ -63,13 +90,13 @@ fn base(app: &AppHandle) -> Result<PathBuf, String> {
     Ok(app.path().app_local_data_dir().map_err(|e| e.to_string())?.join("navegador"))
 }
 
-fn motor(base: &Path) -> PathBuf {
-    base.join("motor").join(if cfg!(windows) { "agent-browser.exe" } else { "agent-browser" })
+fn resumo(pasta: &str) -> [u8; 16] {
+    Sha256::digest(pasta.as_bytes())[..16].try_into().unwrap()
 }
 
-/// Nome do projeto para o motor: só letras e números, curto (o caminho do soquete tem limite).
-pub(crate) fn chave(pasta: &str) -> String {
-    Sha256::digest(pasta.as_bytes()).iter().take(8).map(|b| format!("{b:02x}")).collect()
+/// Nome curto e fixo do projeto, para a pasta de dados e o rótulo.
+fn chave(pasta: &str) -> String {
+    resumo(pasta).iter().take(8).map(|b| format!("{b:02x}")).collect()
 }
 
 /// Cria a pasta fechada para os outros usuários: nela ficam os logins.
@@ -91,562 +118,603 @@ fn erro_io(e: std::io::Error) -> String {
     }
 }
 
-/* ---------------- Chrome ---------------- */
-
-/// Chrome já instalado. Os do Snap ficam de fora: não conseguem usar a pasta de dados do Koda.
-fn chrome_do_sistema() -> Option<PathBuf> {
-    #[cfg(target_os = "macos")]
-    let fixos: Vec<PathBuf> = ["Google Chrome", "Chromium", "Brave Browser", "Microsoft Edge"]
-        .iter()
-        .map(|n| PathBuf::from(format!("/Applications/{n}.app/Contents/MacOS/{n}")))
-        .collect();
-    #[cfg(windows)]
-    let fixos: Vec<PathBuf> = ["ProgramFiles", "ProgramFiles(x86)", "LocalAppData"]
-        .iter()
-        .filter_map(std::env::var_os)
-        .flat_map(|d| {
-            [r"Google\Chrome\Application\chrome.exe", r"BraveSoftware\Brave-Browser\Application\brave.exe", r"Microsoft\Edge\Application\msedge.exe"]
-                .map(|r| PathBuf::from(&d).join(r))
-        })
-        .collect();
-    #[cfg(not(any(target_os = "macos", windows)))]
-    let fixos: Vec<PathBuf> = ["google-chrome-stable", "google-chrome", "chromium", "brave", "brave-browser", "microsoft-edge-stable"]
-        .iter()
-        .filter_map(|n| which::which(n).ok())
-        .filter(|p| !p.starts_with("/snap"))
-        .collect();
-    fixos.into_iter().find(|p| p.is_file())
-}
-
-/// O baixado pelo Koda: `chrome/<versão>/chrome-headless-shell-<plataforma>/chrome-headless-shell`.
-fn chrome_baixado(base: &Path) -> Option<(PathBuf, String)> {
-    let nome = if cfg!(windows) { "chrome-headless-shell.exe" } else { "chrome-headless-shell" };
-    std::fs::read_dir(base.join("chrome")).ok()?.flatten().find_map(|d| {
-        let p = d.path().join(format!("chrome-headless-shell-{}", chrome_plataforma())).join(nome);
-        p.is_file().then(|| (p, d.file_name().to_string_lossy().into_owned()))
-    })
-}
-
-fn chrome(base: &Path) -> Option<PathBuf> {
-    chrome_baixado(base).map(|(p, _)| p).or_else(chrome_do_sistema)
-}
-
-/* ---------------- situação, baixar e remover ---------------- */
-
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct Info {
-    /// Existe motor para este sistema.
-    suportado: bool,
-    pronto: bool,
-    /// Chrome da pessoa que será aproveitado, se houver.
-    chrome_do_sistema: Option<String>,
-    chrome_versao: Option<String>,
-    tamanho: u64,
-    /// Projetos com login guardado.
-    perfis: usize,
-}
-
-fn tamanho(p: &Path) -> u64 {
-    let Ok(m) = p.symlink_metadata() else { return 0 };
-    if !m.is_dir() {
-        return m.len();
-    }
-    std::fs::read_dir(p).map(|d| d.flatten().map(|e| tamanho(&e.path())).sum()).unwrap_or(0)
-}
-
-#[tauri::command]
-pub async fn navegador_info(app: AppHandle) -> Result<Info, String> {
-    let b = base(&app)?;
-    bloqueando(move || {
-        let baixado = chrome_baixado(&b);
-        let sistema = chrome_do_sistema();
-        Ok(Info {
-            suportado: motor_do_sistema().is_some(),
-            pronto: motor(&b).is_file() && (baixado.is_some() || sistema.is_some()),
-            chrome_do_sistema: if baixado.is_some() { None } else { sistema.map(|p| p.to_string_lossy().into()) },
-            chrome_versao: baixado.map(|(_, v)| v),
-            tamanho: tamanho(&b.join("motor")) + tamanho(&b.join("chrome")),
-            perfis: std::fs::read_dir(b.join("perfis")).map(|d| d.count()).unwrap_or(0),
-        })
-    })
-    .await
+/// O navegador de antes (specs/030) era baixado e ocupava uns 320 MB, com logins num formato que o
+/// de agora não lê. Nada disso serve mais.
+pub fn limpar_antigo(app: &AppHandle) {
+    let Ok(b) = base(app) else { return };
+    std::thread::spawn(move || {
+        for p in ["motor", "chrome", "baixando", "s", "perfis"] {
+            let _ = std::fs::remove_dir_all(b.join(p));
+        }
+    });
 }
 
 async fn bloqueando<T: Send + 'static>(f: impl FnOnce() -> Result<T, String> + Send + 'static) -> Result<T, String> {
     tauri::async_runtime::spawn_blocking(f).await.map_err(|e| e.to_string())?
 }
 
-fn so_principal(w: &WebviewWindow) -> Result<(), String> {
+fn so_principal(w: &Webview) -> Result<(), String> {
     if w.label() == "main" { Ok(()) } else { Err("só a janela principal usa o navegador".into()) }
 }
 
-#[derive(Serialize, Clone)]
-struct Progresso {
-    etapa: &'static str,
-    baixado: u64,
-    total: Option<u64>,
+/* ---------------- o que as páginas podem ---------------- */
+
+pub fn e_pagina(rotulo: &str) -> bool {
+    rotulo.starts_with(PREFIXO)
 }
 
-fn erro_rede(_: reqwest::Error) -> String {
-    "O download falhou. Confira a internet e tente de novo.".into()
-}
-
-/// Baixa para `destino` e devolve o SHA-256 do que foi gravado.
-async fn baixar(avisar: &(impl Fn(Progresso) + Sync), http: &reqwest::Client, url: &str, destino: &Path, etapa: &'static str) -> Result<String, String> {
-    use std::io::Write;
-    let mut r = http.get(url).send().await.and_then(|r| r.error_for_status()).map_err(erro_rede)?;
-    let total = r.content_length();
-    let mut arq = std::fs::File::create(destino).map_err(erro_io)?;
-    let (mut soma, mut baixado, mut avisado) = (Sha256::new(), 0u64, 0u64);
-    while let Some(parte) = r.chunk().await.map_err(erro_rede)? {
-        arq.write_all(&parte).map_err(erro_io)?;
-        soma.update(&parte);
-        baixado += parte.len() as u64;
-        if baixado - avisado >= 1024 * 1024 || Some(baixado) == total {
-            avisado = baixado;
-            avisar(Progresso { etapa, baixado, total });
-        }
-    }
-    Ok(soma.finalize().iter().map(|b| format!("{b:02x}")).collect())
-}
-
-/// Versão estável e endereço do Chrome sem janela, no anúncio do Google.
-fn chrome_do_anuncio(anuncio: &Value, plataforma: &str) -> Option<(String, String)> {
-    let e = &anuncio["channels"]["Stable"];
-    let versao = e["version"].as_str().filter(|v| !v.is_empty() && v.chars().all(|c| c.is_ascii_digit() || c == '.'))?;
-    let url = e["downloads"]["chrome-headless-shell"]
-        .as_array()?
-        .iter()
-        .find(|d| d["platform"] == plataforma)?["url"]
-        .as_str()
-        .filter(|u| u.starts_with(CHROME_URL))?;
-    Some((versao.into(), url.into()))
-}
-
-/// Baixa e confere tudo em `baixando/`. Devolve a versão do Chrome, se precisou baixar um.
-async fn preparar(b: &Path, com_chrome: bool, avisar: impl Fn(Progresso) + Sync) -> Result<Option<String>, String> {
-    let (arquivo, sha) = motor_do_sistema().ok_or("Ainda não há navegador integrado para este sistema.")?;
-    // O updater usa o mesmo provedor; se ele já registrou, o erro não importa.
-    #[allow(deprecated)]
-    let _ = rustls::crypto::ring::default_provider().install_default();
-    let http = reqwest::Client::builder()
-        .connect_timeout(Duration::from_secs(20))
-        .read_timeout(Duration::from_secs(60))
-        .build()
-        .map_err(erro_rede)?;
-    let tmp = b.join("baixando");
-    let _ = std::fs::remove_dir_all(&tmp);
-    criar_pasta(b)?;
-    criar_pasta(&tmp)?;
-
-    let novo = tmp.join("motor");
-    if baixar(&avisar, &http, &format!("{MOTOR_URL}/v{MOTOR_VERSAO}/{arquivo}"), &novo, "motor").await? != sha {
-        return Err("O arquivo baixado não confere com o original. Nada foi instalado.".into());
-    }
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(&novo, std::fs::Permissions::from_mode(0o755)).map_err(erro_io)?;
-    }
-
-    if !com_chrome {
-        return Ok(None);
-    }
-    let anuncio = http.get(CHROME_JSON).send().await.and_then(|r| r.error_for_status()).map_err(erro_rede)?.bytes().await.map_err(erro_rede)?;
-    let (versao, url) = serde_json::from_slice(&anuncio)
-        .ok()
-        .and_then(|a| chrome_do_anuncio(&a, chrome_plataforma()))
-        .ok_or("Não achei o Chrome para este sistema. Instale o Chrome ou o Chromium e tente de novo.")?;
-    let zip = tmp.join("chrome.zip");
-    baixar(&avisar, &http, &url, &zip, "chrome").await?;
-    avisar(Progresso { etapa: "abrindo", baixado: 0, total: None });
-    bloqueando(move || {
-        let arq = std::fs::File::open(zip).map_err(erro_io)?;
-        zip::ZipArchive::new(arq).and_then(|mut z| z.extract(tmp.join("chrome"))).map_err(|_| "O Chrome baixado veio com defeito. Tente de novo.".to_string())
+/// Só páginas da web, e nunca os endereços internos do Koda (no Windows eles são `http`).
+pub(crate) fn endereco_ok(url: &str) -> bool {
+    Url::parse(url).is_ok_and(|u| {
+        matches!(u.scheme(), "http" | "https") && u.host_str().is_some_and(|h| !["tauri.localhost", "ipc.localhost", "asset.localhost"].contains(&h.to_ascii_lowercase().trim_end_matches('.')))
     })
-    .await?;
-    Ok(Some(versao))
 }
 
-/// Põe no lugar o que `preparar` deixou pronto.
-fn trocar(b: &Path, versao: Option<String>) -> Result<(), String> {
-    let tmp = b.join("baixando");
-    std::fs::create_dir_all(b.join("motor")).map_err(erro_io)?;
-    std::fs::rename(tmp.join("motor"), motor(b)).map_err(erro_io)?;
-    if let Some(v) = versao {
-        apagar(&b.join("chrome"))?;
-        std::fs::create_dir_all(b.join("chrome")).map_err(erro_io)?;
-        std::fs::rename(tmp.join("chrome"), b.join("chrome").join(v)).map_err(erro_io)?;
+/// Para onde uma página pode ir sozinha. `about`, `blob` e `data` aparecem em quadros dentro dela.
+fn pode_ir(u: &Url) -> bool {
+    matches!(u.scheme(), "about" | "blob" | "data") || endereco_ok(u.as_str())
+}
+
+/// Janelinha de login precisa continuar ligada à página que a abriu; o resto vira aba.
+fn precisa_de_janela(u: &Url, com_tamanho: bool) -> bool {
+    if com_tamanho || u.scheme() == "about" {
+        return true;
     }
-    Ok(())
+    let host = u.host_str().unwrap_or("").to_ascii_lowercase();
+    let caminho = u.path().to_ascii_lowercase();
+    ["accounts.", "login.", "auth.", "signin.", "appleid."].iter().any(|p| host.starts_with(p))
+        || ["/oauth", "/authorize", "/__/auth/", "/signin", "/sso"].iter().any(|p| caminho.contains(p))
 }
 
-async fn instalar(app: AppHandle, b: PathBuf) -> Result<(), String> {
-    let com_chrome = chrome_do_sistema().is_none();
-    let versao = preparar(&b, com_chrome, |p| { let _ = app.emit_to("main", "navegador-progresso", p); }).await?;
-    // Só mexe no que está em uso depois de ter tudo pronto.
-    fechar_todos(&app).await;
-    bloqueando(move || trocar(&b, versao)).await
+/* ---------------- abas ---------------- */
+
+impl Navegador {
+    fn na_aba(&self, pasta: &str, id: &str, f: impl FnOnce(&mut Aba)) {
+        if let Some(a) = self.projetos.lock().unwrap().get_mut(pasta).and_then(|p| p.abas.iter_mut().find(|a| a.id == id)) {
+            f(a);
+        }
+        self.muda.notify_all();
+    }
+
+    fn ativa(&self, pasta: &str) -> Option<Aba> {
+        self.projetos.lock().unwrap().get(pasta).and_then(|p| p.abas.get(p.ativa).cloned())
+    }
+
+    /// Espera a aba ativa chegar a uma situação. `false` se o tempo acabou ou ela fechou.
+    fn esperar(&self, pasta: &str, limite: Duration, f: impl Fn(&Aba) -> bool) -> bool {
+        let fim = Instant::now() + limite;
+        let mut p = self.projetos.lock().unwrap();
+        loop {
+            match p.get(pasta).and_then(|p| p.abas.get(p.ativa)) {
+                None => return false,
+                Some(a) if f(a) => return true,
+                _ => {}
+            }
+            let falta = fim.saturating_duration_since(Instant::now());
+            if falta.is_zero() {
+                return false;
+            }
+            p = self.muda.wait_timeout(p, falta).unwrap().0;
+        }
+    }
 }
 
-#[tauri::command]
-pub async fn navegador_baixar(app: AppHandle, janela: WebviewWindow) -> Result<(), String> {
-    so_principal(&janela)?;
-    let b = base(&app)?;
+fn webview(app: &AppHandle, pasta: &str) -> Result<Webview, String> {
+    app.state::<Navegador>().ativa(pasta).and_then(|a| app.get_webview(&a.id)).ok_or("O navegador está fechado.".into())
+}
+
+fn lista(st: &Navegador, pasta: &str) -> Value {
+    let p = st.projetos.lock().unwrap();
+    let Some(p) = p.get(pasta) else { return json!([]) };
+    p.abas.iter().enumerate().map(|(i, a)| json!({ "id": a.id, "titulo": a.titulo, "url": a.url, "carregando": a.carregando, "ativa": i == p.ativa })).collect()
+}
+
+fn avisar_abas(app: &AppHandle, pasta: &str) {
+    let abas = lista(&app.state::<Navegador>(), pasta);
+    let _ = app.emit_to("main", "navegador-abas", json!({ "pasta": pasta, "abas": abas }));
+}
+
+fn js_trava(sim: bool) -> String {
+    format!("window[Symbol.for('koda.trava')]={sim}")
+}
+
+/// Cria uma aba e a põe na frente. Não pode rodar na thread principal.
+fn nova_aba(app: &AppHandle, pasta: &str, url: Url) -> Result<(), String> {
+    static N: AtomicU64 = AtomicU64::new(1);
+    let id = format!("{PREFIXO}{}-{}", chave(pasta), N.fetch_add(1, Ordering::Relaxed));
+    let janela = app.get_window("main").ok_or("A janela do Koda fechou.")?;
+    let b = WebviewBuilder::new(&id, WebviewUrl::External(url.clone()))
+        .focused(false)
+        .disable_drag_drop_handler()
+        .initialization_script(INICIO);
+    let b = com_dados(b, app, pasta)?;
+    let (a1, p1) = (app.clone(), pasta.to_string());
+    let (a2, p2, i2) = (app.clone(), pasta.to_string(), id.clone());
+    let (a3, p3) = (app.clone(), pasta.to_string());
+    let (a4, p4) = (app.clone(), pasta.to_string());
+    let (a5, p5, i5) = (app.clone(), pasta.to_string(), id.clone());
+    let b = b
+        .on_page_load(move |w, p| {
+            let st = a1.state::<Navegador>();
+            let (inicio, url) = (p.event() == PageLoadEvent::Started, p.url().to_string());
+            st.na_aba(&p1, w.label(), |a| {
+                a.carregando = inicio;
+                a.iniciadas += inicio as u64;
+                a.url = url;
+            });
+            if st.projetos.lock().unwrap().get(&p1).is_some_and(|p| p.travado) {
+                let _ = w.eval(js_trava(true));
+            }
+            avisar_abas(&a1, &p1);
+        })
+        .on_document_title_changed(move |_, t| {
+            a2.state::<Navegador>().na_aba(&p2, &i2, |a| a.titulo = t);
+            avisar_abas(&a2, &p2);
+        })
+        .on_navigation(move |u| {
+            let pode = pode_ir(u);
+            if pode {
+                a5.state::<Navegador>().na_aba(&p5, &i5, |a| a.pedidas += 1);
+            }
+            pode
+        })
+        .on_new_window(move |u, f| {
+            if !pode_ir(&u) {
+                return NewWindowResponse::Deny;
+            }
+            if precisa_de_janela(&u, f.size().is_some()) {
+                return janelinha(&a3, &u, f);
+            }
+            let (app, pasta) = (a3.clone(), p3.clone());
+            // Criar uma webview espera a thread principal, que está aqui.
+            std::thread::spawn(move || {
+                let cheio = app.state::<Navegador>().projetos.lock().unwrap().get(&pasta).is_some_and(|p| p.abas.len() >= MAX_ABAS);
+                let _ = if cheio { webview(&app, &pasta).and_then(|w| w.navigate(u).map_err(|e| e.to_string())) } else { nova_aba(&app, &pasta, u) };
+            });
+            NewWindowResponse::Deny
+        })
+        .on_download(move |_, e| {
+            match e {
+                DownloadEvent::Requested { destination, .. } => {
+                    // Sem pasta de downloads no sistema, ele iria para onde o Koda foi aberto.
+                    if dirs::download_dir().is_none()
+                        && let (Some(casa), Some(nome)) = (dirs::home_dir(), destination.file_name().map(|n| n.to_owned()))
+                    {
+                        *destination = casa.join(nome);
+                    }
+                    // Quem avisa pode ser outra aba: no WebKitGTK os downloads são do projeto todo.
+                    let st = a4.state::<Navegador>();
+                    for a in st.projetos.lock().unwrap().get_mut(&p4).into_iter().flat_map(|p| &mut p.abas) {
+                        a.baixadas += 1;
+                        a.carregando = false;
+                    }
+                    st.muda.notify_all();
+                }
+                DownloadEvent::Finished { path, success, .. } => {
+                    let nome = path.as_ref().and_then(|p| p.file_name()).map(|n| n.to_string_lossy().into_owned());
+                    let _ = a4.emit_to("main", "navegador-baixou", json!({ "pasta": p4, "nome": nome, "ok": success }));
+                }
+                _ => {}
+            }
+            true
+        });
     let st = app.state::<Navegador>();
-    let (tx, rx) = tokio::sync::oneshot::channel();
-    {
-        let mut vaga = st.baixando.lock().unwrap();
-        if vaga.is_some() {
-            return Err("O download já está em andamento.".into());
-        }
-        let (app, b) = (app.clone(), b.clone());
-        *vaga = Some(tauri::async_runtime::spawn(async move {
-            let r = instalar(app, b).await;
-            let _ = tx.send(());
-            r
-        }));
-    }
-    // Cancelar derruba a tarefa, e com ela o canal.
-    let terminou = rx.await.is_ok();
-    let tarefa = st.baixando.lock().unwrap().take();
-    let r = match tarefa {
-        Some(t) if terminou => t.await.map_err(|_| "Download cancelado.".to_string()).and_then(|r| r),
-        _ => Err("Download cancelado.".into()),
+    let (lugar, antes) = {
+        let mut ps = st.projetos.lock().unwrap();
+        let p = ps.entry(pasta.into()).or_default();
+        let antes = p.ativa;
+        // Entra antes de existir: o primeiro aviso de carregamento já precisa achá-la.
+        p.abas.push(Aba { id: id.clone(), titulo: String::new(), url: url.to_string(), carregando: true, pedidas: 0, iniciadas: 0, baixadas: 0 });
+        p.ativa = p.abas.len() - 1;
+        (p.lugar.unwrap_or(PADRAO), antes)
     };
-    let _ = std::fs::remove_dir_all(b.join("baixando"));
-    r
+    let r = lugar.rect();
+    if let Err(e) = janela.add_child(b, r.position, r.size) {
+        let mut ps = st.projetos.lock().unwrap();
+        if let Some(p) = ps.get_mut(pasta) {
+            p.abas.retain(|a| a.id != id);
+            p.ativa = antes.min(p.abas.len().saturating_sub(1));
+        }
+        return Err(format!("Não consegui abrir o navegador: {e}"));
+    }
+    #[cfg(target_os = "linux")]
+    if let Some(w) = app.get_webview(&id) {
+        let _ = w.with_webview(|v| baixar_o_que_nao_mostra(&v.inner()));
+    }
+    arrumar(app, pasta);
+    avisar_abas(app, pasta);
+    Ok(())
+}
+
+/// O WebKitGTK deixa sem resposta o link de um arquivo que ele não sabe mostrar; aqui ele vira download.
+#[cfg(target_os = "linux")]
+fn baixar_o_que_nao_mostra(v: &webkit2gtk::WebView) {
+    use gtk::glib::object::Cast;
+    use webkit2gtk::{PolicyDecisionExt, PolicyDecisionType, ResponsePolicyDecision, ResponsePolicyDecisionExt, WebViewExt};
+    v.connect_decide_policy(|_, d, tipo| match d.downcast_ref::<ResponsePolicyDecision>() {
+        Some(r) if tipo == PolicyDecisionType::Response && !r.is_mime_type_supported() => {
+            d.download();
+            true
+        }
+        _ => false,
+    });
+}
+
+/// Onde ficam os logins do projeto. O WKWebView não aceita pasta, só um identificador.
+#[cfg(target_os = "macos")]
+fn com_dados(b: WebviewBuilder<tauri::Wry>, _app: &AppHandle, pasta: &str) -> Result<WebviewBuilder<tauri::Wry>, String> {
+    Ok(b.profile_identifier(resumo(pasta)))
+}
+#[cfg(not(target_os = "macos"))]
+fn com_dados(b: WebviewBuilder<tauri::Wry>, app: &AppHandle, pasta: &str) -> Result<WebviewBuilder<tauri::Wry>, String> {
+    let d = base(app)?.join("paginas").join(chave(pasta));
+    criar_pasta(&d)?;
+    Ok(b.data_directory(d))
+}
+
+/// Janela de login aberta por uma página. Fecha sozinha quando o site manda.
+fn janelinha(app: &AppHandle, u: &Url, f: tauri::webview::NewWindowFeatures) -> NewWindowResponse<tauri::Wry> {
+    static N: AtomicU64 = AtomicU64::new(1);
+    let id = format!("{PREFIXO}janela-{}", N.fetch_add(1, Ordering::Relaxed));
+    let w = WebviewWindowBuilder::new(app, &id, WebviewUrl::External(Url::parse("about:blank").unwrap()))
+        .title(u.host_str().unwrap_or("Koda"))
+        .inner_size(520.0, 680.0)
+        .window_features(f)
+        .on_navigation(pode_ir)
+        // O endereço fica à vista: é numa janela destas que se digita senha.
+        .on_page_load(|w, p| {
+            let _ = w.set_title(p.url().host_str().unwrap_or("Koda"));
+        })
+        .build();
+    match w {
+        Ok(window) => {
+            #[cfg(target_os = "linux")]
+            {
+                let w2 = window.clone();
+                let _ = window.with_webview(move |v| {
+                    // O `window.close()` do site destrói a página e deixaria a janela vazia.
+                    use gtk::prelude::WidgetExt;
+                    v.inner().connect_destroy(move |_| { let _ = w2.close(); });
+                });
+            }
+            NewWindowResponse::Create { window }
+        }
+        Err(_) => NewWindowResponse::Deny,
+    }
+}
+
+/// Põe a aba ativa no lugar dela e esconde as outras.
+fn arrumar(app: &AppHandle, pasta: &str) {
+    let (abas, ativa, lugar, visivel) = {
+        let st = app.state::<Navegador>();
+        let ps = st.projetos.lock().unwrap();
+        let Some(p) = ps.get(pasta) else { return };
+        (p.abas.iter().map(|a| a.id.clone()).collect::<Vec<_>>(), p.ativa, p.lugar.unwrap_or(PADRAO), p.visivel)
+    };
+    for (i, id) in abas.iter().enumerate() {
+        let Some(w) = app.get_webview(id) else { continue };
+        if i == ativa {
+            let _ = w.set_bounds(lugar.rect());
+            let _ = w.set_zoom(lugar.zoom.clamp(0.2, 2.0));
+        }
+        let _ = if i == ativa && visivel { w.show() } else { w.hide() };
+    }
+}
+
+/// Abre o navegador do projeto se ele estiver fechado. Devolve se abriu agora.
+fn garantir(app: &AppHandle, pasta: &str, url: Option<Url>) -> Result<bool, String> {
+    let st = app.state::<Navegador>();
+    let _uma = st.abrindo.lock().unwrap();
+    if st.ativa(pasta).is_some() {
+        return Ok(false);
+    }
+    nova_aba(app, pasta, url.unwrap_or_else(|| Url::parse("about:blank").unwrap()))?;
+    Ok(true)
+}
+
+fn fechar_aba(app: &AppHandle, pasta: &str, id: &str) {
+    {
+        let st = app.state::<Navegador>();
+        let mut ps = st.projetos.lock().unwrap();
+        let Some(p) = ps.get_mut(pasta) else { return };
+        let Some(i) = p.abas.iter().position(|a| a.id == id) else { return };
+        p.abas.remove(i);
+        if p.ativa > i || p.ativa >= p.abas.len() {
+            p.ativa = p.ativa.saturating_sub(1);
+        }
+        st.muda.notify_all();
+    }
+    if let Some(w) = app.get_webview(id) {
+        let _ = w.close();
+    }
+    arrumar(app, pasta);
+    avisar_abas(app, pasta);
+}
+
+/* ---------------- comandos da interface ---------------- */
+
+/// Mostra o navegador do projeto naquele lugar. Devolve o número desta tela.
+#[tauri::command]
+pub async fn navegador_mostrar(app: AppHandle, janela: Webview, pasta: String, lugar: Lugar, inicial: Option<String>) -> Result<u64, String> {
+    so_principal(&janela)?;
+    static N: AtomicU64 = AtomicU64::new(1);
+    let n = N.fetch_add(1, Ordering::Relaxed);
+    bloqueando(move || {
+        {
+            let st = app.state::<Navegador>();
+            let mut ps = st.projetos.lock().unwrap();
+            let p = ps.entry(pasta.clone()).or_default();
+            (p.lugar, p.visivel, p.tela) = (Some(lugar), true, n);
+        }
+        let url = inicial.filter(|u| endereco_ok(u)).and_then(|u| Url::parse(&u).ok());
+        if !garantir(&app, &pasta, url)? {
+            arrumar(&app, &pasta);
+            avisar_abas(&app, &pasta);
+        }
+        Ok(n)
+    })
+    .await
+}
+
+/// Acompanha o painel. `false` se outra tela assumiu a página. Sem `lugar`, só esconde.
+#[tauri::command]
+pub async fn navegador_posicionar(app: AppHandle, janela: Webview, pasta: String, tela: u64, lugar: Option<Lugar>) -> Result<bool, String> {
+    so_principal(&janela)?;
+    bloqueando(move || {
+        {
+            let st = app.state::<Navegador>();
+            let mut ps = st.projetos.lock().unwrap();
+            let Some(p) = ps.get_mut(&pasta).filter(|p| p.tela == tela) else { return Ok(false) };
+            p.visivel = lugar.is_some();
+            p.lugar = lugar.or(p.lugar);
+        }
+        arrumar(&app, &pasta);
+        Ok(true)
+    })
+    .await
 }
 
 #[tauri::command]
-pub fn navegador_cancelar(janela: WebviewWindow, st: State<Navegador>) -> Result<(), String> {
+pub async fn navegador_ir(app: AppHandle, janela: Webview, pasta: String, acao: String, valor: Option<String>) -> Result<(), String> {
     so_principal(&janela)?;
-    if let Some(t) = st.baixando.lock().unwrap().as_ref() {
-        t.abort();
+    bloqueando(move || {
+        let valor = valor.unwrap_or_default();
+        let feito = match acao.as_str() {
+            "abrir" if !endereco_ok(&valor) => return Err("Só abro endereços http e https.".into()),
+            "abrir" => webview(&app, &pasta)?.navigate(Url::parse(&valor).map_err(|e| e.to_string())?),
+            "voltar" => webview(&app, &pasta)?.eval("history.back()"),
+            "avancar" => webview(&app, &pasta)?.eval("history.forward()"),
+            "recarregar" => webview(&app, &pasta)?.reload(),
+            "focar" => webview(&app, &pasta)?.set_focus(),
+            "aba" => {
+                if let Some(p) = app.state::<Navegador>().projetos.lock().unwrap().get_mut(&pasta) {
+                    p.ativa = p.abas.iter().position(|a| a.id == valor).unwrap_or(p.ativa);
+                }
+                arrumar(&app, &pasta);
+                avisar_abas(&app, &pasta);
+                Ok(())
+            }
+            "fechar-aba" => {
+                fechar_aba(&app, &pasta, &valor);
+                Ok(())
+            }
+            _ => return Err("pedido desconhecido".into()),
+        };
+        feito.map_err(|e| e.to_string())
+    })
+    .await
+}
+
+/// As abas com o endereço de agora: muita página troca o endereço sem carregar de novo.
+#[tauri::command]
+pub async fn navegador_abas(app: AppHandle, janela: Webview, pasta: String) -> Result<Value, String> {
+    so_principal(&janela)?;
+    bloqueando(move || {
+        let st = app.state::<Navegador>();
+        if let Some(a) = st.ativa(&pasta).filter(|a| !a.carregando)
+            && let Some(u) = app.get_webview(&a.id).and_then(|w| w.url().ok())
+        {
+            st.na_aba(&pasta, &a.id, |a| if !a.carregando { a.url = u.to_string() });
+        }
+        Ok(lista(&st, &pasta))
+    })
+    .await
+}
+
+/// O agente está usando (`true`): a página para de atender a pessoa até ela assumir.
+#[tauri::command]
+pub async fn navegador_travar(app: AppHandle, janela: Webview, st: State<'_, Navegador>, pasta: String, sim: bool) -> Result<(), String> {
+    so_principal(&janela)?;
+    let abas: Vec<String> = {
+        let mut ps = st.projetos.lock().unwrap();
+        let p = ps.entry(pasta).or_default();
+        p.travado = sim;
+        p.abas.iter().map(|a| a.id.clone()).collect()
+    };
+    for w in abas.iter().filter_map(|id| app.get_webview(id)) {
+        let _ = w.eval(js_trava(sim));
     }
     Ok(())
 }
 
+/// Fecha as páginas do projeto e libera a memória. Os logins ficam.
 #[tauri::command]
-pub async fn navegador_remover(app: AppHandle, janela: WebviewWindow, logins: bool) -> Result<(), String> {
+pub async fn navegador_fechar(app: AppHandle, janela: Webview, pasta: String) -> Result<(), String> {
     so_principal(&janela)?;
-    if app.state::<Navegador>().baixando.lock().unwrap().is_some() {
-        return Err("Espere o download terminar ou cancele.".into());
-    }
-    fechar_todos(&app).await;
-    let b = base(&app)?;
     bloqueando(move || {
-        for p in ["motor", "chrome", "baixando"].into_iter().chain(logins.then_some("perfis")) {
-            apagar(&b.join(p))?;
-        }
+        fechar_tudo(&app, &pasta);
         Ok(())
     })
     .await
 }
 
-fn apagar(p: &Path) -> Result<(), String> {
-    match std::fs::remove_dir_all(p) {
-        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(erro_io(e)),
-        _ => Ok(()),
-    }
-}
-
-/* ---------------- comandos do motor ---------------- */
-
-fn comando(b: &Path, sessao: &str, args: &[&str]) -> Result<std::process::Command, String> {
-    let s = b.join("s");
-    criar_pasta(&s)?;
-    // Arquivo próprio: o do usuário e o da pasta do projeto não mudam o navegador do Koda.
-    let cfg = s.join("config.json");
-    if !cfg.exists() {
-        std::fs::write(&cfg, "{}").map_err(erro_io)?;
-    }
-    let mut c = crate::ambiente::comando(motor(b));
-    for (k, _) in std::env::vars_os() {
-        let n = k.to_string_lossy();
-        if n.starts_with("AGENT_BROWSER_") || n == "CLAUDECODE" || n.starts_with("CLAUDE_CODE_") {
-            c.env_remove(&k);
-        }
-    }
-    c.args(["--json", "--session", sessao]).args(args).current_dir(&s).env("AGENT_BROWSER_SOCKET_DIR", &s).env("AGENT_BROWSER_CONFIG", &cfg);
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        c.creation_flags(0x0800_0000);
-    }
-    Ok(c)
-}
-
-/// Roda um comando curto do motor e devolve o `data` da resposta.
-pub(crate) fn rodar(b: &Path, sessao: &str, args: &[&str], limite: Duration) -> Result<Value, String> {
-    let perfil = b.join("perfis").join(sessao);
-    criar_pasta(&perfil)?;
-    let mut c = comando(b, sessao, args)?;
-    c.env("AGENT_BROWSER_PROFILE", &perfil);
-    if let Some(p) = chrome(b) {
-        c.env("AGENT_BROWSER_EXECUTABLE_PATH", p);
-    }
-    let saida = esperar(c, limite)?;
-    resposta(&saida)
-}
-
-/// A saída vai para um arquivo, e não para um cano: o navegador que fica rodando herdaria o cano,
-/// e a leitura nunca terminaria.
-fn esperar(mut c: std::process::Command, limite: Duration) -> Result<String, String> {
-    static N: AtomicU64 = AtomicU64::new(0);
-    let arq = std::env::temp_dir().join(format!("koda-nav-{}-{}", std::process::id(), N.fetch_add(1, Ordering::Relaxed)));
-    let mut op = std::fs::OpenOptions::new();
-    op.write(true).create_new(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        op.mode(0o600);
-    }
-    let f = op.open(&arq).map_err(erro_io)?;
-    let r = (|| {
-        let mut filho = c.stdin(Stdio::null()).stdout(f).stderr(Stdio::null()).spawn().map_err(|e| format!("Não consegui abrir o navegador: {e}"))?;
-        let inicio = Instant::now();
-        loop {
-            match filho.try_wait() {
-                Ok(Some(_)) => break std::fs::read_to_string(&arq).map_err(erro_io),
-                Ok(None) if inicio.elapsed() < limite => std::thread::sleep(Duration::from_millis(4)),
-                _ => {
-                    let _ = filho.kill();
-                    let _ = filho.wait();
-                    break Err("O navegador demorou demais para responder.".into());
-                }
-            }
-        }
-    })();
-    let _ = std::fs::remove_file(&arq);
-    r
-}
-
-fn resposta(saida: &str) -> Result<Value, String> {
-    let mut v: Value = saida
-        .lines()
-        .rev()
-        .find_map(|l| serde_json::from_str(l).ok())
-        .ok_or("O navegador não respondeu.")?;
-    if v["success"] == true {
-        Ok(v["data"].take())
-    } else {
-        Err(v["error"].as_str().unwrap_or("O navegador recusou o pedido.").to_string())
-    }
-}
-
-pub(crate) const CURTO: Duration = Duration::from_secs(15);
-pub(crate) const PAGINA: Duration = Duration::from_secs(45);
-
-/// Só páginas da web: o motor também abriria `file://`.
-pub(crate) fn endereco_ok(url: &str) -> bool {
-    tauri::Url::parse(url).is_ok_and(|u| matches!(u.scheme(), "http" | "https") && u.host_str().is_some())
-}
-
-fn medida(n: u32) -> String {
-    n.clamp(200, 4000).to_string()
-}
-
-/// Abre (ou reencontra) o navegador do projeto e passa a transmitir para `canal`.
-#[tauri::command]
-pub async fn navegador_abrir(app: AppHandle, janela: WebviewWindow, pasta: String, largura: u32, altura: u32, canal: Channel<String>) -> Result<u64, String> {
-    so_principal(&janela)?;
-    let b = base(&app)?;
-    if !motor(&b).is_file() {
-        return Err("Baixe o navegador em Extensões.".into());
-    }
-    let s = chave(&pasta);
+fn fechar_tudo(app: &AppHandle, pasta: &str) {
     let st = app.state::<Navegador>();
-    st.usado.store(true, Ordering::SeqCst);
-    let sessao = s.clone();
-    let porta = bloqueando(move || {
-        // Sem endereço: liga o navegador se ele estiver desligado, e não mexe na página aberta.
-        rodar(&b, &sessao, &["open"], PAGINA)?;
-        rodar(&b, &sessao, &["set", "viewport", &medida(largura), &medida(altura)], CURTO)?;
-        rodar(&b, &sessao, &["stream", "status"], CURTO)?["port"].as_u64().ok_or("O navegador não abriu a transmissão.".to_string())
-    })
-    .await?;
-    let ws = ligar(porta).await?;
-    let (tx, rx) = unbounded_channel::<String>();
-    static N: AtomicU64 = AtomicU64::new(1);
-    let n = N.fetch_add(1, Ordering::Relaxed);
-    // Substituir o canal derruba a tela anterior do mesmo projeto.
-    st.telas.lock().unwrap().insert(s.clone(), (n, tx));
-    let app2 = app.clone();
-    tauri::async_runtime::spawn(async move {
-        transmitir(ws, rx, |t| canal.send(t).is_ok()).await;
-        // Só avisa se o navegador fechou sozinho (ficou parado muito tempo, ou caiu).
-        let st = app2.state::<Navegador>();
-        let mut telas = st.telas.lock().unwrap();
-        if telas.get(&s).is_some_and(|t| t.0 == n) {
-            telas.remove(&s);
-            let _ = canal.send(r#"{"type":"fim"}"#.into());
-        }
-    });
-    Ok(n)
-}
-
-type Ws = tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>;
-
-/// `ack`: uma imagem por vez. Se a tela atrasa, o motor pula imagens em vez de acumular.
-async fn ligar(porta: u64) -> Result<Ws, String> {
-    let r = tokio_tungstenite::connect_async(format!("ws://127.0.0.1:{porta}/?pacing=ack&maxFps=30")).await;
-    Ok(r.map_err(|_| "Não consegui ligar a tela ao navegador.")?.0)
-}
-
-/// Leva as imagens para a tela e o mouse e o teclado para a página, até um dos lados fechar.
-async fn transmitir(ws: Ws, mut rx: UnboundedReceiver<String>, mostrar: impl Fn(String) -> bool) {
-    let (mut saida, mut entrada) = ws.split();
-    loop {
-        tokio::select! {
-            m = rx.recv() => match m {
-                Some(m) => if saida.send(Message::text(m)).await.is_err() { return },
-                None => { let _ = saida.close().await; return }
-            },
-            m = entrada.next() => match m {
-                Some(Ok(Message::Text(t))) => if interessa(&t) && !mostrar(t.to_string()) { return },
-                Some(Ok(_)) => {}
-                _ => return,
-            },
-        }
+    let abas = st.projetos.lock().unwrap().remove(pasta).map(|p| p.abas).unwrap_or_default();
+    st.muda.notify_all();
+    for w in abas.iter().filter_map(|a| app.get_webview(&a.id)) {
+        let _ = w.close();
     }
 }
 
-/// O motor também transmite os comandos e respostas dele, que a tela não usa.
-fn interessa(t: &str) -> bool {
-    #[derive(serde::Deserialize)]
-    struct Tipo<'a> {
-        #[serde(borrow, rename = "type")]
-        tipo: std::borrow::Cow<'a, str>,
-    }
-    serde_json::from_str::<Tipo>(t).is_ok_and(|t| matches!(&*t.tipo, "frame" | "tabs" | "url" | "status"))
-}
-
-/// Mouse, teclado e a confirmação de cada imagem, na ordem em que aconteceram.
+/// Logins, dados e cache do projeto. Quem apaga é o próprio navegador: os arquivos podem estar em uso.
 #[tauri::command]
-pub fn navegador_enviar(janela: WebviewWindow, st: State<Navegador>, pasta: String, msgs: Vec<Value>) -> Result<(), String> {
+pub async fn navegador_apagar_logins(app: AppHandle, janela: Webview, pasta: String) -> Result<(), String> {
     so_principal(&janela)?;
-    if msgs.iter().any(|m| !matches!(m["type"].as_str(), Some("input_mouse" | "input_keyboard" | "ack"))) {
-        return Err("mensagem desconhecida".into());
-    }
-    if let Some((_, tx)) = st.telas.lock().unwrap().get(&chave(&pasta)) {
-        for m in msgs {
-            let _ = tx.send(m.to_string());
-        }
-    }
-    Ok(())
-}
-
-/// Traduz o pedido da tela em um comando do motor.
-fn args_de(acao: &str, valor: &str, largura: u32, altura: u32) -> Result<Vec<String>, String> {
-    let fixo = |a: &[&str]| Ok(a.iter().map(|s| s.to_string()).collect());
-    // `t1`, `t2`…: o número da aba no motor.
-    let aba = || valor.strip_prefix('t').is_some_and(|n| !n.is_empty() && n.chars().all(|c| c.is_ascii_digit()));
-    match acao {
-        "abrir" if endereco_ok(valor) => fixo(&["open", valor]),
-        "abrir" => Err("Só abro endereços http e https.".into()),
-        "voltar" => fixo(&["back"]),
-        "avancar" => fixo(&["forward"]),
-        "recarregar" => fixo(&["reload"]),
-        "texto" if !valor.is_empty() => fixo(&["keyboard", "inserttext", "--", valor]),
-        // O motor só percebe uma aba aberta por um clique quando recebe um comando.
-        "abas" => fixo(&["tab", "list"]),
-        "aba" if aba() => fixo(&["tab", valor]),
-        "fechar-aba" if aba() => fixo(&["tab", "close", valor]),
-        "tamanho" => fixo(&["set", "viewport", &medida(largura), &medida(altura)]),
-        _ => Err("pedido desconhecido".into()),
-    }
-}
-
-#[tauri::command]
-pub async fn navegador_ir(app: AppHandle, janela: WebviewWindow, pasta: String, acao: String, valor: Option<String>, largura: Option<u32>, altura: Option<u32>) -> Result<(), String> {
-    so_principal(&janela)?;
-    let args = args_de(&acao, valor.as_deref().unwrap_or(""), largura.unwrap_or(800), altura.unwrap_or(600))?;
-    let b = base(&app)?;
     bloqueando(move || {
-        let args: Vec<&str> = args.iter().map(String::as_str).collect();
-        rodar(&b, &chave(&pasta), &args, PAGINA).map(|_| ())
-    })
-    .await
-}
-
-/// Texto selecionado na página, para o Ctrl+C. Campo de senha fica de fora, como em todo navegador.
-#[tauri::command]
-pub async fn navegador_copiar(app: AppHandle, janela: WebviewWindow, pasta: String) -> Result<String, String> {
-    so_principal(&janela)?;
-    let b = base(&app)?;
-    bloqueando(move || {
-        let js = "(()=>{const e=document.activeElement;if(e&&e.type==='password')return '';\
-                  try{if(e&&e.value!=null&&e.selectionStart!=null)return e.value.slice(e.selectionStart,e.selectionEnd)}catch{}\
-                  return String(getSelection())})()";
-        Ok(rodar(&b, &chave(&pasta), &["eval", js], CURTO)?["result"].as_str().unwrap_or("").to_string())
-    })
-    .await
-}
-
-/// `tela`: para de transmitir só se ainda for esta. Sem ela, fecha o navegador e libera a memória.
-#[tauri::command]
-pub async fn navegador_fechar(app: AppHandle, janela: WebviewWindow, pasta: String, tela: Option<u64>) -> Result<(), String> {
-    so_principal(&janela)?;
-    let s = chave(&pasta);
-    {
+        // Com a página ainda aberta: fechada, outro processo assumiria a pasta e o de antes gravaria de
+        // volta. Sai do site primeiro, para ele não guardar nada no meio.
+        garantir(&app, &pasta, None)?;
         let st = app.state::<Navegador>();
-        let mut telas = st.telas.lock().unwrap();
-        if tela.is_none() || telas.get(&s).is_some_and(|t| Some(t.0) == tela) {
-            telas.remove(&s);
+        let ativa = st.ativa(&pasta).map(|a| a.id);
+        let outras: Vec<String> = st.projetos.lock().unwrap().get(&pasta).map(|p| p.abas.iter().map(|a| a.id.clone()).filter(|i| Some(i) != ativa.as_ref()).collect()).unwrap_or_default();
+        for id in outras {
+            fechar_aba(&app, &pasta, &id);
         }
-    }
-    if tela.is_some() {
-        return Ok(());
-    }
-    let b = base(&app)?;
-    bloqueando(move || fechar_sessao(&b, &s)).await
-}
-
-fn fechar_sessao(b: &Path, sessao: &str) -> Result<(), String> {
-    resposta(&esperar(comando(b, sessao, &["close"])?, CURTO)?).map(|_| ())
-}
-
-#[tauri::command]
-pub async fn navegador_apagar_logins(app: AppHandle, janela: WebviewWindow, pasta: String) -> Result<(), String> {
-    navegador_fechar(app.clone(), janela, pasta.clone(), None).await?;
-    let p = base(&app)?.join("perfis").join(chave(&pasta));
-    bloqueando(move || apagar(&p)).await
+        let w = webview(&app, &pasta)?;
+        let _ = w.navigate(Url::parse("about:blank").unwrap());
+        std::thread::sleep(Duration::from_millis(400));
+        let r = w.clear_all_browsing_data().map_err(|e| format!("Não consegui apagar: {e}"));
+        std::thread::sleep(Duration::from_millis(800));
+        fechar_tudo(&app, &pasta);
+        r
+    })
+    .await
 }
 
 /* ---------------- agentes (specs/031) ---------------- */
 
+/// As páginas de verdade, para as ferramentas dos agentes.
+struct Reais(AppHandle);
+
+const RESPOSTA: Duration = Duration::from_secs(15);
+
+impl Reais {
+    fn st(&self) -> State<'_, Navegador> {
+        self.0.state()
+    }
+}
+
+impl Paginas for Reais {
+    fn abrir(&self, pasta: &str, url: &str) -> Result<(), String> {
+        let u = Url::parse(url).map_err(|e| e.to_string())?;
+        let st = self.st();
+        let antes = if garantir(&self.0, pasta, Some(u.clone()))? {
+            Aba { iniciadas: 0, baixadas: 0, ..st.ativa(pasta).ok_or("O navegador fechou.")? }
+        } else {
+            let antes = st.ativa(pasta).ok_or("O navegador fechou.")?;
+            let w = webview(&self.0, pasta)?;
+            let sem = |u: &Url| { let mut u = u.clone(); u.set_fragment(None); u };
+            let mesma = u.fragment().is_some() && w.url().is_ok_and(|a| sem(&a) == sem(&u));
+            w.navigate(u).map_err(|e| e.to_string())?;
+            if mesma {
+                std::thread::sleep(Duration::from_millis(300));
+                return Ok(());
+            }
+            antes
+        };
+        // A página em branco do começo, atrasada, não é a pedida.
+        let mudou = |a: &Aba| a.id != antes.id || (a.iniciadas > antes.iniciadas && a.url != "about:blank") || a.baixadas > antes.baixadas;
+        if !st.esperar(pasta, Duration::from_secs(30), mudou) {
+            return Err("O site demorou demais para responder.".into());
+        }
+        if st.ativa(pasta).is_some_and(|a| a.id == antes.id && a.baixadas > antes.baixadas) {
+            return Err("Isso é um arquivo, não uma página: foi para a pasta de downloads da pessoa.".into());
+        }
+        // Página que nunca termina de carregar já dá para ler.
+        st.esperar(pasta, Duration::from_secs(12), |a| !a.carregando);
+        Ok(())
+    }
+
+    fn endereco(&self, pasta: &str) -> Result<String, String> {
+        garantir(&self.0, pasta, None)?;
+        Ok(webview(&self.0, pasta)?.url().map_err(|e| e.to_string())?.to_string())
+    }
+
+    fn rodar(&self, pasta: &str, chamada: &str) -> Result<Value, String> {
+        // Antes do primeiro carregamento a resposta se perderia.
+        self.st().esperar(pasta, Duration::from_secs(5), |a| a.iniciadas > 0);
+        let js = format!("(()=>{{try{{{ACOES}\nreturn JSON.stringify({{ok:{chamada}??null}})}}catch(e){{return JSON.stringify({{erro:String(e?.message??e)}})}}}})()");
+        let (tx, rx) = std::sync::mpsc::channel();
+        webview(&self.0, pasta)?.eval_with_callback(js, move |r| { let _ = tx.send(r); }).map_err(|e| e.to_string())?;
+        let r = rx.recv_timeout(RESPOSTA).map_err(|_| "A página não respondeu. Pode haver um aviso dela esperando a pessoa.")?;
+        resposta(&r)
+    }
+
+    /// Depois de mexer na página: se isso a levou para outro lugar, espera chegar.
+    fn agir(&self, pasta: &str, chamada: &str) -> Result<(), String> {
+        let st = self.st();
+        let antes = st.ativa(pasta).ok_or("O navegador fechou.")?;
+        self.rodar(pasta, chamada)?;
+        std::thread::sleep(Duration::from_millis(250));
+        let chegou = |a: &Aba| a.id != antes.id || a.iniciadas > antes.iniciadas || a.baixadas > antes.baixadas;
+        // O pedido também pode ser de um quadro dentro da página, que não avisa: por isso o limite curto.
+        if st.ativa(pasta).is_some_and(|a| a.id == antes.id && a.pedidas > antes.pedidas) {
+            st.esperar(pasta, Duration::from_secs(4), chegou);
+        }
+        if st.ativa(pasta).is_some_and(|a| chegou(&a)) {
+            st.esperar(pasta, Duration::from_secs(10), |a| !a.carregando);
+        }
+        Ok(())
+    }
+
+    #[cfg(target_os = "linux")]
+    fn imagem(&self, pasta: &str) -> Result<Vec<u8>, String> {
+        use webkit2gtk::WebViewExt;
+        let (tx, rx) = std::sync::mpsc::channel();
+        webview(&self.0, pasta)?
+            .with_webview(move |w| {
+                w.inner().snapshot(webkit2gtk::SnapshotRegion::Visible, webkit2gtk::SnapshotOptions::NONE, None::<&gtk::gio::Cancellable>, move |r| {
+                    let _ = tx.send(r.map_err(|e| e.to_string()).and_then(|s| {
+                        let s = gtk::cairo::ImageSurface::try_from(s).map_err(|_| "imagem vazia")?;
+                        let p = gtk::gdk::pixbuf_get_from_surface(&s, 0, 0, s.width(), s.height()).ok_or("imagem vazia")?;
+                        p.save_to_bufferv("jpeg", &[("quality", "60")]).map_err(|e| e.to_string())
+                    }));
+                });
+            })
+            .map_err(|e| e.to_string())?;
+        rx.recv_timeout(RESPOSTA).map_err(|_| "a página não respondeu".to_string()).and_then(|r| r).map_err(|e| format!("Não consegui tirar a imagem: {e}"))
+    }
+    #[cfg(not(target_os = "linux"))]
+    fn imagem(&self, _: &str) -> Result<Vec<u8>, String> {
+        Err("Neste sistema ainda não há imagem da página. Use navegador_ler.".into())
+    }
+}
+
+/// O resultado vem como texto JSON dentro de JSON: a forma que é igual nos três sistemas.
+fn resposta(r: &str) -> Result<Value, String> {
+    let v = serde_json::from_str::<Value>(r).ok().and_then(|v| serde_json::from_str::<Value>(v.as_str()?).ok());
+    match v {
+        Some(mut v) if v.get("ok").is_some() => Ok(v["ok"].take()),
+        Some(v) => Err(v["erro"].as_str().unwrap_or("A página recusou o pedido.").to_string()),
+        None => Err("A página não respondeu. Tente ler de novo.".into()),
+    }
+}
+
 fn agentes(app: &AppHandle) -> Result<Arc<Nucleo>, String> {
     let b = base(app)?;
+    criar_pasta(&b)?;
     let app2 = app.clone();
-    Ok(app.state::<Navegador>().agentes.get_or_init(|| Nucleo::novo(b, Box::new(move |nome, dados| {
-        // O agente pode ter reaberto o navegador depois de um `encerrar`.
-        app2.state::<Navegador>().usado.store(true, Ordering::SeqCst);
+    Ok(app.state::<Navegador>().agentes.get_or_init(|| Nucleo::novo(b, Box::new(Reais(app.clone())), Box::new(move |nome, dados| {
         let _ = app2.emit_to("main", nome, dados);
     }))).clone())
 }
 
-/// Endereço e segredo das ferramentas desta conversa, ou nada se o navegador não está instalado.
+/// Endereço e segredo das ferramentas desta conversa.
 #[tauri::command]
-pub fn navegador_agente_ligar(app: AppHandle, janela: WebviewWindow, local_id: String, pasta: String) -> Result<Option<(String, String)>, String> {
+pub fn navegador_agente_ligar(app: AppHandle, janela: Webview, local_id: String, pasta: String) -> Result<(String, String), String> {
     so_principal(&janela)?;
-    let b = base(&app)?;
-    if !motor(&b).is_file() || chrome(&b).is_none() {
-        return Ok(None);
-    }
-    app.state::<Navegador>().usado.store(true, Ordering::SeqCst);
-    agentes(&app)?.ligar(&local_id, &pasta).map(Some)
+    agentes(&app)?.ligar(&local_id, &pasta)
 }
 
 #[tauri::command]
-pub fn navegador_agente_decidir(app: AppHandle, janela: WebviewWindow, pedido: String, permitir: bool, sempre: bool) -> Result<(), String> {
+pub fn navegador_agente_decidir(app: AppHandle, janela: Webview, pedido: String, permitir: bool, sempre: bool) -> Result<(), String> {
     so_principal(&janela)?;
     agentes(&app)?.decidir(&pedido, permitir, sempre)
 }
 
 #[tauri::command]
-pub fn navegador_agente_parou(app: AppHandle, janela: WebviewWindow, local_id: String) -> Result<(), String> {
+pub fn navegador_agente_parou(app: AppHandle, janela: Webview, local_id: String) -> Result<(), String> {
     so_principal(&janela)?;
     agentes(&app)?.parou(&local_id);
     Ok(())
@@ -654,61 +722,46 @@ pub fn navegador_agente_parou(app: AppHandle, janela: WebviewWindow, local_id: S
 
 /// A pessoa assume (`true`) ou devolve (`false`) o controle do navegador do projeto.
 #[tauri::command]
-pub fn navegador_controle(app: AppHandle, janela: WebviewWindow, pasta: String, pessoa: bool) -> Result<(), String> {
+pub fn navegador_controle(app: AppHandle, janela: Webview, pasta: String, pessoa: bool) -> Result<(), String> {
     so_principal(&janela)?;
     agentes(&app)?.controlar(&pasta, pessoa);
     Ok(())
 }
 
+/// Esquece os sites que a pessoa liberou para os agentes neste projeto.
 #[tauri::command]
-pub fn navegador_sites(app: AppHandle, pasta: String, esquecer: bool) -> Result<Vec<String>, String> {
-    let n = agentes(&app)?;
-    if esquecer {
-        n.esquecer_sites(&pasta)?;
-    }
-    Ok(n.sites(&pasta))
-}
-
-async fn fechar_todos(app: &AppHandle) {
-    let app = app.clone();
-    let _ = bloqueando(move || { encerrar(&app); Ok(()) }).await;
-}
-
-/// Na saída do Koda, antes de trocar de versão e antes de remover.
-pub fn encerrar(app: &AppHandle) {
-    let st = app.state::<Navegador>();
-    st.telas.lock().unwrap().clear();
-    if !st.usado.swap(false, Ordering::SeqCst) {
-        return;
-    }
-    if let Ok(b) = base(app) {
-        // `--all` só alcança os navegadores desta pasta de soquetes: os do Koda.
-        let _ = comando(&b, "koda", &["close", "--all"]).and_then(|c| esperar(c, Duration::from_secs(6)));
-    }
+pub fn navegador_esquecer_sites(app: AppHandle, janela: Webview, pasta: String) -> Result<(), String> {
+    so_principal(&janela)?;
+    agentes(&app)?.esquecer_sites(&pasta)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use serde_json::json;
 
     #[test]
     fn so_paginas_da_web() {
-        for u in ["http://localhost:3000", "https://exemplo.com/a?b=c"] {
+        for u in ["http://localhost:3000", "https://exemplo.com/a?b=c", "http://app.localhost"] {
             assert!(endereco_ok(u), "{u}");
         }
-        for u in ["file:///etc/passwd", "chrome://version", "javascript:alert(1)", "--help", "", "data:text/html,oi"] {
+        for u in ["file:///etc/passwd", "tauri://localhost", "http://tauri.localhost/", "http://TAURI.localhost./", "https://ipc.localhost/x", "javascript:alert(1)", "--help", "", "data:text/html,oi"] {
             assert!(!endereco_ok(u), "{u}");
         }
+        let ir = |u: &str| pode_ir(&Url::parse(u).unwrap());
+        assert!(ir("about:blank") && ir("blob:https://a.com/1") && ir("https://a.com"));
+        assert!(!ir("file:///etc/passwd") && !ir("tauri://localhost") && !ir("http://tauri.localhost") && !ir("mailto:a@b.c"));
     }
 
     #[test]
-    fn pedidos_viram_comandos() {
-        assert_eq!(args_de("aba", "t2", 0, 0).unwrap(), ["tab", "t2"]);
-        assert_eq!(args_de("tamanho", "", 10, 90000).unwrap(), ["set", "viewport", "200", "4000"]);
-        for (a, v) in [("aba", "--all"), ("fechar-aba", ""), ("fechar-aba", "t"), ("abrir", "file:///x"), ("eval", "1")] {
-            assert!(args_de(a, v, 0, 0).is_err(), "{a} {v}");
+    fn login_abre_janela_e_link_abre_aba() {
+        let j = |u: &str| precisa_de_janela(&Url::parse(u).unwrap(), false);
+        for u in ["about:blank", "https://accounts.google.com/o/oauth2/auth", "https://github.com/login/oauth/authorize?x=1", "https://p.firebaseapp.com/__/auth/handler"] {
+            assert!(j(u), "{u}");
         }
+        for u in ["https://exemplo.com/noticia", "http://localhost:3000/sobre", "https://exemplo.com/?u=/oauth"] {
+            assert!(!j(u), "{u}");
+        }
+        assert!(precisa_de_janela(&Url::parse("https://a.com").unwrap(), true));
     }
 
     #[test]
@@ -716,80 +769,16 @@ mod tests {
         assert_eq!(chave("/home/eu/projeto").len(), 16);
         assert_eq!(chave("/a"), chave("/a"));
         assert_ne!(chave("/a"), chave("/b"));
+        assert!(e_pagina(&format!("{PREFIXO}x")) && !e_pagina("main") && !e_pagina("painel"));
     }
 
     #[test]
-    fn le_a_resposta_do_motor() {
-        assert_eq!(resposta("aviso\n{\"success\":true,\"data\":{\"port\":9}}\n").unwrap()["port"], 9);
-        assert_eq!(resposta("{\"success\":false,\"error\":\"net::ERR_X\"}").unwrap_err(), "net::ERR_X");
-        assert!(resposta("").is_err());
-    }
-
-    #[test]
-    fn chrome_so_do_endereco_do_google() {
-        let com = |url: &str, v: &str| json!({"channels":{"Stable":{"version":v,"downloads":{"chrome-headless-shell":[{"platform":"linux64","url":url}]}}}});
-        let bom = format!("{CHROME_URL}1.2/linux64/x.zip");
-        assert_eq!(chrome_do_anuncio(&com(&bom, "1.2"), "linux64").unwrap().0, "1.2");
-        assert!(chrome_do_anuncio(&com(&bom, "1.2"), "win64").is_none());
-        assert!(chrome_do_anuncio(&com("https://outro.com/x.zip", "1.2"), "linux64").is_none());
-        assert!(chrome_do_anuncio(&com(&bom, "../fora"), "linux64").is_none());
-    }
-
-    /// Com o motor e o Chrome de verdade, e uma página comprida (3000 px) em 127.0.0.1:8931: `KODA_NAV_BASE=<pasta> cargo test navegador -- --ignored`.
-    #[test]
-    #[ignore]
-    fn de_verdade() {
-        let b = PathBuf::from(std::env::var("KODA_NAV_BASE").unwrap());
-        let s = chave("/teste");
-        rodar(&b, &s, &["open"], PAGINA).unwrap();
-        rodar(&b, &s, &["open", "http://127.0.0.1:8931/"], PAGINA).unwrap();
-        rodar(&b, &s, &["open"], PAGINA).unwrap();
-        assert_eq!(rodar(&b, &s, &["get", "url"], CURTO).unwrap()["url"], "http://127.0.0.1:8931/");
-        assert!(rodar(&b, &s, &["stream", "status"], CURTO).unwrap()["port"].as_u64().is_some());
-        assert!(rodar(&b, &s, &["open", "http://naoexiste.invalid"], PAGINA).unwrap_err().contains("NAME_NOT_RESOLVED"));
-        rodar(&b, &s, &["open", "http://127.0.0.1:8931/"], PAGINA).unwrap();
-        let porta = rodar(&b, &s, &["stream", "status"], CURTO).unwrap()["port"].as_u64().unwrap();
-        tauri::async_runtime::block_on(async {
-            let ws = ligar(porta).await.unwrap();
-            let (tx, rx) = unbounded_channel();
-            let quadros = AtomicU64::new(0);
-            let tela = Mutex::new(Some(tx));
-            let fim = transmitir(ws, rx, |t| {
-                let v: Value = serde_json::from_str(&t).unwrap();
-                if v["type"] == "frame" {
-                    let mut tela = tela.lock().unwrap();
-                    if quadros.fetch_add(1, Ordering::Relaxed) >= 3 {
-                        tela.take(); // soltar o canal encerra a transmissão
-                    } else if let Some(tx) = tela.as_ref() {
-                        tx.send(json!({"type":"ack","seq":v["seq"]}).to_string()).unwrap();
-                        tx.send(json!({"type":"input_mouse","eventType":"mouseWheel","x":300,"y":300,"deltaX":0,"deltaY":200,"button":"none","clickCount":0}).to_string()).unwrap();
-                    }
-                }
-                true
-            });
-            tokio::time::timeout(Duration::from_secs(20), fim).await.expect("a transmissão não terminou");
-            assert!(quadros.load(Ordering::Relaxed) > 3);
-        });
-        fechar_sessao(&b, &s).unwrap();
-    }
-
-    /// Baixa tudo de verdade (~150 MB) em `KODA_NAV_BASE` e abre uma página com o que baixou.
-    #[test]
-    #[ignore]
-    fn baixa_de_verdade() {
-        let b = PathBuf::from(std::env::var("KODA_NAV_BASE").unwrap()).join("novo");
-        let ultimo = Mutex::new(Vec::new());
-        let v = tauri::async_runtime::block_on(preparar(&b, true, |p| ultimo.lock().unwrap().push((p.etapa, p.baixado, p.total)))).unwrap();
-        trocar(&b, v).unwrap();
-        eprintln!("{:?} {:?} {} MB", chrome_baixado(&b), ultimo.lock().unwrap().iter().rev().take(2).collect::<Vec<_>>(), tamanho(&b) / 1_000_000);
-        rodar(&b, "x", &["open", "https://example.com"], PAGINA).unwrap();
-        fechar_sessao(&b, "x").unwrap();
-    }
-
-    #[test]
-    fn so_passa_o_que_a_tela_usa() {
-        assert!(interessa(r#"{"data":"abc","type":"frame"}"#));
-        assert!(!interessa(r#"{"type":"command","params":{"script":"x"}}"#));
-        assert!(!interessa("lixo"));
+    fn le_a_resposta_da_pagina() {
+        assert_eq!(resposta(r#""{\"ok\":{\"a\":1}}""#).unwrap()["a"], 1);
+        assert_eq!(resposta(r#""{\"ok\":null}""#).unwrap(), Value::Null);
+        assert_eq!(resposta(r#""{\"erro\":\"x\"}""#).unwrap_err(), "x");
+        for r in ["", "null", "{}", "\"lixo\""] {
+            assert!(resposta(r).is_err(), "{r}");
+        }
     }
 }
