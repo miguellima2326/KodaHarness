@@ -75,6 +75,8 @@ Para os agentes funcionarem no Windows, instale também o [Git for Windows](http
 | Qualquer uma | `.AppImage` | `chmod +x Koda_*.AppImage && ./Koda_*.AppImage` |
 | Arch, Manjaro, CachyOS | script | clone o repositório e rode `./scripts/instalar-linux.sh`: baixa o AppImage e cria o atalho no menu, sem sudo |
 
+Os pacotes prontos pedem um sistema de 2024 em diante (glibc 2.39): Ubuntu 24.04, Mint 22, Debian 13, Fedora 40 ou mais novos.
+
 ### macOS 11 ou mais novo
 
 1. Baixe o `.dmg` do seu Mac: **`aarch64`** para Apple Silicon (M1 em diante) ou **`x64`** para Intel.

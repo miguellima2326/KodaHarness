@@ -44,7 +44,8 @@ jobs:
         env:
           ESTAVEL: ${{ steps.v.outputs.estavel }}
         run: |
-          lista='{"nome":"Windows","os":"windows-latest","alvo":""},{"nome":"Linux","os":"ubuntu-22.04","alvo":""}'
+          # O WebKitGTK daqui vai dentro do AppImage. O do Ubuntu 22.04 parou na 2.50.4, que derruba o Koda no YouTube.
+          lista='{"nome":"Windows","os":"windows-latest","alvo":""},{"nome":"Linux","os":"ubuntu-24.04","alvo":""}'
           if [ "$ESTAVEL" = true ]; then
             lista="$lista"',{"nome":"macOS (Apple Silicon)","os":"macos-latest","alvo":"aarch64-apple-darwin"},{"nome":"macOS (Intel)","os":"macos-latest","alvo":"x86_64-apple-darwin"}'
           fi
@@ -58,7 +59,7 @@ jobs:
   checar:
     name: Tipos e testes
     needs: versao
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
         with:

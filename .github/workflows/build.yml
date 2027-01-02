@@ -22,7 +22,7 @@ concurrency:
 jobs:
   checar:
     name: Tipos e Rust
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -55,7 +55,7 @@ jobs:
         shell: bash
         run: |
           win='{"nome":"Windows","os":"windows-latest","args":""}'
-          lin='{"nome":"Linux","os":"ubuntu-22.04","args":""}'
+          lin='{"nome":"Linux","os":"ubuntu-24.04","args":""}'
           arm='{"nome":"macOS (Apple Silicon)","os":"macos-latest","args":"--target aarch64-apple-darwin"}'
           x64='{"nome":"macOS (Intel)","os":"macos-latest","args":"--target x86_64-apple-darwin"}'
           if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
