@@ -5,7 +5,8 @@ export function enderecoDe(texto: string): string | null {
   const t = texto.trim();
   if (!t) return null;
   if (/^https?:\/\/\S+$/i.test(t)) return t;
-  const busca = `https://duckduckgo.com/?q=${encodeURIComponent(t)}`;
+  // O Bing é o que aceita um navegador sem janela; Google, DuckDuckGo e Brave pedem prova de que não é robô.
+  const busca = `https://www.bing.com/search?q=${encodeURIComponent(t)}`;
   if (/\s/.test(t) || /^[a-z][a-z0-9+.-]*:(?!\d)/i.test(t)) return busca;
   const host = t.split(/[/?#]/)[0];
   const nome = host.replace(/:\d+$/, "");

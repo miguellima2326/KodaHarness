@@ -13,15 +13,15 @@ test("endereço: completa o que falta e busca o resto", () => {
     ["servidor:8080", "http://servidor:8080"],
     ["exemplo.com:8443", "https://exemplo.com:8443"],
     ["  ", null],
-    ["como centralizar uma div", "https://duckduckgo.com/?q=como%20centralizar%20uma%20div"],
-    ["react", "https://duckduckgo.com/?q=react"],
+    ["como centralizar uma div", "https://www.bing.com/search?q=como%20centralizar%20uma%20div"],
+    ["react", "https://www.bing.com/search?q=react"],
   ];
   for (const [de, para] of casos) assert.equal(enderecoDe(de), para, de);
 });
 
 test("endereço: nada além de http e https sai daqui", () => {
   for (const t of ["file:///etc/passwd", "javascript:alert(1)", "chrome://version", "data:text/html,oi"])
-    assert.match(enderecoDe(t)!, /^https:\/\/duckduckgo\.com/, t);
+    assert.match(enderecoDe(t)!, /^https:\/\/www\.bing\.com/, t);
 });
 
 test("endereço curto só tira a barra do fim", () => {

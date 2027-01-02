@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { AlertTriangle, ArrowLeft, ArrowRight, CheckCircle2, Download, ExternalLink, Globe, Hand, Loader2, Monitor, RotateCw, Trash2, X } from "lucide-react";
 import { abrirFora } from "../abrir";
 import {
-  agentesLigados, apagarLogins, atualizarInfo, baixarNavegador, cancelarDownload, colar, controlar, copiar, enviar, fechar, guardarEndereco, ir, ligarAgentes, mostrar, removerNavegador, ultimoEndereco, useNavegador, useUsoDoNavegador,
+  agentesLigados, apagarLogins, atualizarInfo, baixarNavegador, cancelarDownload, colar, controlar, copiar, enviar, fechar, gravarCopia, guardarEndereco, ir, ligarAgentes, mostrar, removerNavegador, ultimoEndereco, useNavegador, useUsoDoNavegador,
 } from "../navegador";
 import { abaNova, enderecoCurto, enderecoDe, erroDoNavegador, medidas, mega, modificadores, partesDoTexto, pontoNaPagina, tecla, type Area } from "../navegador-logic";
 
@@ -159,10 +159,8 @@ export function PainelNavegador({ pasta, modo, inicial, onClose }: {
     if (a.tipo === "tecla") { a.msgs.forEach((m) => enviar(pasta, m)); if (e.key === "Enter") conferirAbas(); }
     else if (a.tipo === "endereco") barra.current?.select();
     else if (a.tipo === "ir") pedir(a.acao);
-    else copiar(pasta).then(async (t) => {
-      if (!t) return;
-      await navigator.clipboard.writeText(t);
-      if (a.recortar) for (const eventType of ["keyDown", "keyUp"]) enviar(pasta, { type: "input_keyboard", eventType, key: "Delete", code: "Delete", windowsVirtualKeyCode: 46 });
+    else gravarCopia(copiar(pasta)).then((copiou) => {
+      if (copiou && a.recortar) for (const eventType of ["keyDown", "keyUp"]) enviar(pasta, { type: "input_keyboard", eventType, key: "Delete", code: "Delete", windowsVirtualKeyCode: 46 });
     }).catch((x) => setErro(erroDoNavegador(x)));
   };
   const escrever = async (t: string) => {

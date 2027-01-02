@@ -123,6 +123,24 @@ async function depoisDaFila(pasta: string) {
 export const ir = (pasta: string, acao: string, mais: { valor?: string; largura?: number; altura?: number } = {}) => invoke<void>("navegador_ir", { pasta, acao, ...mais });
 export const colar = (pasta: string, valor: string) => depoisDaFila(pasta).then(() => ir(pasta, "texto", { valor }));
 export const copiar = (pasta: string) => depoisDaFila(pasta).then(() => invoke<string>("navegador_copiar", { pasta }));
+/**
+ * Grava na área de transferência um texto que ainda vai chegar. O WebKit só aceita gravar por uns
+ * 5 segundos depois da tecla, e com a página carregando a resposta passa disso: por isso a promessa
+ * é entregue já na tecla, em vez de gravar quando o texto chega. Devolve se havia o que copiar.
+ */
+export async function gravarCopia(texto: Promise<string>): Promise<boolean> {
+  let falha: unknown = null;
+  const blob = texto.then((t) => {
+    if (!t) throw new Error("nada selecionado");
+    return new Blob([t], { type: "text/plain" });
+  }).catch((e) => { falha = e; throw e; });
+  try { await navigator.clipboard.write([new ClipboardItem({ "text/plain": blob })]); return true; }
+  catch (e) {
+    // Sem seleção não é erro; e o motivo de verdade é o do navegador, não o "NotAllowed" que o esconde.
+    if (falha instanceof Error && falha.message === "nada selecionado") return false;
+    throw falha ?? e;
+  }
+}
 /** Fecha de verdade e libera a memória. Os logins ficam. */
 export const fechar = (pasta: string) => emOrdem(() => invoke<void>("navegador_fechar", { pasta }));
 /** Logins, dados e os sites liberados para os agentes. */
