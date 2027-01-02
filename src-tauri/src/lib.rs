@@ -10,6 +10,7 @@ mod aviso_botoes;
 mod celular;
 mod usage;
 mod history;
+mod navegador;
 mod pty;
 mod remote;
 mod store;
@@ -37,6 +38,7 @@ pub fn run() {
         .manage(pty::Terms::default())
         .manage(celular::Celular::default())
         .manage(atualizacao::Atualizacao::default())
+        .manage(navegador::Navegador::default())
         .setup(|app| {
             atualizacao::limpar_cache(app.handle());
             Ok(())
@@ -88,6 +90,16 @@ pub fn run() {
             celular::celular_publicar,
             celular::celular_resultado,
             celular::celular_cores,
+            navegador::navegador_info,
+            navegador::navegador_baixar,
+            navegador::navegador_cancelar,
+            navegador::navegador_remover,
+            navegador::navegador_abrir,
+            navegador::navegador_enviar,
+            navegador::navegador_ir,
+            navegador::navegador_copiar,
+            navegador::navegador_fechar,
+            navegador::navegador_apagar_logins,
         ])
         // Fechou a janela principal: o ícone e o painel flutuantes não ficam sozinhos (specs/013).
         .on_window_event(|w, e| {
@@ -105,6 +117,7 @@ pub fn run() {
             if let RunEvent::Exit = event {
                 engine::kill_all(&app.state::<engine::Engines>());
                 pty::kill_all(&app.state::<pty::Terms>());
+                navegador::encerrar(app);
                 atualizacao::reabrir_se_preciso(app);
             }
         });

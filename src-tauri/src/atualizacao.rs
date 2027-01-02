@@ -139,6 +139,7 @@ pub fn limpar_cache(app: &AppHandle) {
 fn encerrar_tudo(app: &AppHandle) {
     crate::engine::kill_all(&app.state::<crate::engine::Engines>());
     crate::pty::kill_all(&app.state::<crate::pty::Terms>());
+    crate::navegador::encerrar(app);
 }
 
 fn parar_download(st: &Atualizacao) {
