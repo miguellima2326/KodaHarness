@@ -1,3 +1,5 @@
+import { acessoDe } from "../navegador";
+import { pedidoDoNavegador, servidorAcp } from "../navegador-logic";
 import { Sparkles, Hammer, Map as MapIcon } from "lucide-react";
 import { comVelocidade, promptAcp, usoAcp } from "../gasto-logic";
 import type { EngineId, Option, Session } from "../types";
@@ -17,7 +19,7 @@ interface Runtime {
   pending: Map<number, "init" | "new" | "load" | "prompt" | "config">;
   ready: boolean;
   canLoad: boolean;
-  queue: string[];
+  queue: string[]; /** Ferramentas do navegador do Koda (specs/031). */ mcp: object[];
 }
 const rt = new Map<string, Runtime>();
 
@@ -116,7 +118,7 @@ export function makeAcp(o: {
     },
 
     onStarted(s, ctx) {
-      rt.set(s.localId, { nextId: 1, pending: new Map(), ready: false, canLoad: false, queue: [] });
+      rt.set(s.localId, { nextId: 1, pending: new Map(), ready: false, canLoad: false, queue: [], mcp: [] });
       call(s, ctx, "initialize", {
         protocolVersion: 1,
         clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false },
@@ -143,7 +145,7 @@ export function makeAcp(o: {
     interrupt(s, ctx) {
       if (!s.remoteId) return "kill";
       // O protocolo pede resposta "cancelado" a cada permissão em aberto.
-      for (const i of s.items) if (i.kind === "permission" && !i.resolved)
+      for (const i of s.items) if (i.kind === "permission" && !i.resolved && !pedidoDoNavegador(i.requestId))
         ctx.write({ jsonrpc: "2.0", id: JSON.parse(i.requestId), result: { outcome: { outcome: "cancelled" } } });
       ctx.patch((x) => ({ ...x, items: fecharPedidos(x.items) }));
       ctx.write({ jsonrpc: "2.0", method: "session/cancel", params: { sessionId: s.remoteId } });
@@ -165,21 +167,24 @@ export function makeAcp(o: {
         r.pending.delete(msg.id);
         if (msg.error) {
           const err = motivoDoErro(msg.error);
-          if (kind === "load") { call(s, ctx, "session/new", { cwd: separar(s.cwd).path, mcpServers: [] }, "new"); return s; }
+          if (kind === "load") { call(s, ctx, "session/new", { cwd: separar(s.cwd).path, mcpServers: r.mcp }, "new"); return s; }
           if (kind === "config") return s;
           return endTurn(s, fx, `${o.label}: ${err}`);
         }
         const res = msg.result ?? {};
         switch (kind) {
-          case "init":
+          case "init": {
             r.canLoad = !!res.agentCapabilities?.loadSession;
+            const nav = acessoDe(s.localId);
+            if (nav && res.agentCapabilities?.mcpCapabilities?.http) r.mcp = [servidorAcp(nav.url, nav.segredo)];
             if (s.remoteId && r.canLoad) {
-              call(s, ctx, "session/load", { sessionId: s.remoteId, cwd: separar(s.cwd).path, mcpServers: [] }, "load");
+              call(s, ctx, "session/load", { sessionId: s.remoteId, cwd: separar(s.cwd).path, mcpServers: r.mcp }, "load");
               // O agente reenvia o histórico; reconstruímos a partir dele.
               return { ...s, items: [], streaming: "", thinkBuf: "" };
             }
-            call(s, ctx, "session/new", { cwd: separar(s.cwd).path, mcpServers: [] }, "new");
+            call(s, ctx, "session/new", { cwd: separar(s.cwd).path, mcpServers: r.mcp }, "new");
             return s;
+          }
           case "new":
           case "load": {
             const models = configToOptions(res.configOptions, "model");

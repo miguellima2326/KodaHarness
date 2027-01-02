@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from "react";
-import { AlertTriangle, ArrowLeft, ArrowRight, CheckCircle2, Download, ExternalLink, Globe, Loader2, Monitor, RotateCw, Trash2, X } from "lucide-react";
+import { AlertTriangle, ArrowLeft, ArrowRight, CheckCircle2, Download, ExternalLink, Globe, Hand, Loader2, Monitor, RotateCw, Trash2, X } from "lucide-react";
 import { abrirFora } from "../abrir";
 import {
-  apagarLogins, atualizarInfo, baixarNavegador, cancelarDownload, colar, copiar, enviar, fechar, guardarEndereco, ir, mostrar, removerNavegador, ultimoEndereco, useNavegador,
+  agentesLigados, apagarLogins, atualizarInfo, baixarNavegador, cancelarDownload, colar, controlar, copiar, enviar, fechar, guardarEndereco, ir, ligarAgentes, mostrar, removerNavegador, ultimoEndereco, useNavegador, useUsoDoNavegador,
 } from "../navegador";
 import { abaNova, enderecoCurto, enderecoDe, erroDoNavegador, medidas, mega, modificadores, partesDoTexto, pontoNaPagina, tecla, type Area } from "../navegador-logic";
 
@@ -33,6 +33,10 @@ export function PainelNavegador({ pasta, modo, inicial, onClose }: {
   const [limpar, setLimpar] = useState(false);
   const atual = abas.find((a) => a.active);
   const url = atual?.url ?? "";
+  // O agente está usando: a página é dele até a pessoa assumir (specs/031).
+  const { uso, controle } = useUsoDoNavegador();
+  const agente = uso[pasta], meu = !!agente && !!controle[pasta], travado = !!agente && !meu;
+  const trocar = (pessoa: boolean) => controlar(pasta, pessoa).then(() => { if (pessoa) campo.current?.focus(); }).catch((e) => setErro(String(e)));
 
   const tamanho = () => medidas({ largura: area.current!.clientWidth, altura: area.current!.clientHeight }, computador);
   const pedir = async (acao: string, mais?: Parameters<typeof ir>[2]) => {
@@ -143,6 +147,7 @@ export function PainelNavegador({ pasta, modo, inicial, onClose }: {
 
   /* ---------- teclado ---------- */
   const aoTeclar = (e: React.KeyboardEvent) => {
+    if (travado) return;
     const a = tecla({
       key: e.key, code: e.code, keyCode: e.keyCode, ctrlKey: e.ctrlKey, altKey: e.altKey, shiftKey: e.shiftKey, metaKey: e.metaKey,
       isComposing: e.nativeEvent.isComposing, altGr: e.getModifierState("AltGraph"),
@@ -179,16 +184,16 @@ export function PainelNavegador({ pasta, modo, inicial, onClose }: {
     campo.current?.focus();
     pedir("abrir", { valor: u });
   };
-  const fecharTudo = () => { fechar(pasta).catch(() => {}); onClose(); };
+  const fecharTudo = () => { if (meu) trocar(false); fechar(pasta).catch(() => {}); onClose(); };
 
   return (
     <aside className={`changes nav ${modo}`} aria-label="Navegador">
       <div className="nav-head">
-        <button className="icon-btn" title="Voltar (Alt+←)" aria-label="Voltar" onClick={() => pedir("voltar")}><ArrowLeft size={15} /></button>
-        <button className="icon-btn" title="Avançar (Alt+→)" aria-label="Avançar" onClick={() => pedir("avancar")}><ArrowRight size={15} /></button>
-        <button className="icon-btn" title="Recarregar (Ctrl+R)" aria-label="Recarregar" onClick={() => pedir("recarregar")}>{carregando > 0 ? <Loader2 size={14} className="spin" /> : <RotateCw size={14} />}</button>
+        <button className="icon-btn" title="Voltar (Alt+←)" aria-label="Voltar" disabled={travado} onClick={() => pedir("voltar")}><ArrowLeft size={15} /></button>
+        <button className="icon-btn" title="Avançar (Alt+→)" aria-label="Avançar" disabled={travado} onClick={() => pedir("avancar")}><ArrowRight size={15} /></button>
+        <button className="icon-btn" title="Recarregar (Ctrl+R)" aria-label="Recarregar" disabled={travado} onClick={() => pedir("recarregar")}>{carregando > 0 ? <Loader2 size={14} className="spin" /> : <RotateCw size={14} />}</button>
         <input
-          ref={barra} className="nav-endereco" value={texto} spellCheck={false} placeholder="Endereço ou busca" aria-label="Endereço"
+          ref={barra} className="nav-endereco" disabled={travado} value={texto} spellCheck={false} placeholder="Endereço ou busca" aria-label="Endereço"
           onChange={(e) => setTexto(e.target.value)} onFocus={(e) => { setEditando(true); const el = e.currentTarget; setTimeout(() => el.select()); }}
           onBlur={() => setEditando(false)} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); navegar(); } }}
         />
@@ -198,9 +203,16 @@ export function PainelNavegador({ pasta, modo, inicial, onClose }: {
         <button className="icon-btn" title="Apagar os logins deste projeto" aria-label="Apagar os logins deste projeto" onClick={() => setLimpar(!limpar)}><Trash2 size={14} /></button>
         <button className="icon-btn" title="Fechar o navegador (os logins ficam salvos)" aria-label="Fechar o navegador" onClick={fecharTudo}><X size={15} /></button>
       </div>
+      {agente && (
+        <div className={`nav-agente ${meu ? "meu" : ""}`} role="status">
+          {meu ? <Hand size={13} /> : <Loader2 size={13} className="spin" />}
+          <span>{meu ? `Você está no controle. ${agente.quem} espera.` : `${agente.quem} está ${agente.acao}`}</span>
+          <button className={`btn sm ${meu ? "primary" : ""}`} onClick={() => trocar(!meu)}>{meu ? "Devolver" : "Assumir controle"}</button>
+        </div>
+      )}
       {limpar && (
         <div className="nav-aviso">
-          <span>Apagar logins e dados dos sites neste projeto?</span>
+          <span>Apagar os logins e os sites permitidos deste projeto?</span>
           <button className="btn sm" onClick={() => setLimpar(false)}>Cancelar</button>
           <button className="btn sm danger" onClick={() => {
             setLimpar(false);
@@ -228,6 +240,7 @@ export function PainelNavegador({ pasta, modo, inicial, onClose }: {
           onKeyDown={aoTeclar}
           onInput={(e) => { if (!(e.nativeEvent as InputEvent).isComposing) esvaziar(); }} onCompositionEnd={esvaziar}
           onPaste={(e) => { e.preventDefault(); escrever(e.clipboardData.getData("text/plain")); }} />
+        {travado && <div className="nav-trava" title="Use Assumir controle para mexer na página" onPointerDown={(e) => { e.preventDefault(); e.stopPropagation(); }} onWheel={(e) => e.stopPropagation()} />}
         {estado === "abrindo" && <div className="nav-vazio"><Loader2 size={16} className="spin" /> Abrindo o navegador…</div>}
         {estado === "aberto" && url === "about:blank" && !carregando && <div className="nav-vazio"><Globe size={16} /> Digite um endereço acima</div>}
         {estado === "fechou" && <div className="nav-vazio"><span>O navegador está fechado.</span><button className="btn sm" onPointerDown={(e) => e.stopPropagation()} onClick={() => setVez((n) => n + 1)}>Abrir de novo</button></div>}
@@ -263,6 +276,12 @@ export function AbaNavegador() {
         <li>Cada projeto tem o próprio navegador. Os logins ficam salvos neste computador, separados do seu navegador de sempre.</li>
         <li>Gasta memória só enquanto está aberto.</li>
       </ul>
+      {info?.pronto && (
+        <label className="nav-opcao">
+          <input type="checkbox" checked={agentesLigados()} onChange={(e) => ligarAgentes(e.target.checked)} />
+          <span>Os agentes podem usar<small>Claude, Codex e OpenCode. Cada site novo pede a sua permissão; só o que roda neste computador já começa liberado. Vale a partir da próxima vez que o agente iniciar.</small></span>
+        </label>
+      )}
       {erro && <div className="nav-aviso ruim" role="alert"><AlertTriangle size={13} /> <span>{erro}</span></div>}
       {info && !info.suportado && <p className="muted">Ainda não há versão para este sistema.</p>}
       {baixando && <div className="nav-baixando" role="status">

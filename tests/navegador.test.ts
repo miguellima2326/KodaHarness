@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { abaNova, enderecoCurto, enderecoDe, erroDoNavegador, medidas, partesDoTexto, pontoNaPagina, tecla, type TeclaNav } from "../src/navegador-logic.ts";
+import { abaNova, argsClaude, idDoPedido, pedidoDoNavegador, servidorAcp, enderecoCurto, enderecoDe, erroDoNavegador, medidas, partesDoTexto, pontoNaPagina, tecla, type TeclaNav } from "../src/navegador-logic.ts";
 
 test("endereço: completa o que falta e busca o resto", () => {
   const casos: [string, string | null][] = [
@@ -89,4 +89,16 @@ test("texto pronto: curto letra a letra, longo em trechos", () => {
   assert.deepEqual(partesDoTexto("👍\r\n"), { tipo: "letra", partes: ["👍", "\r"] });
   const longo = partesDoTexto("é".repeat(8001));
   assert.deepEqual([longo.tipo, longo.partes.length, longo.partes.join("").length], ["trecho", 2, 8001]);
+});
+
+test("agente: o segredo não aparece na linha de comando", () => {
+  const a = argsClaude("http://127.0.0.1:9/mcp");
+  const s = JSON.parse(a[a.indexOf("--mcp-config") + 1]).mcpServers.koda;
+  assert.deepEqual(s, { type: "http", url: "http://127.0.0.1:9/mcp", headers: { Authorization: "Bearer ${KODA_NAVEGADOR}" } });
+  assert.deepEqual(servidorAcp("u", "s").headers, [{ name: "Authorization", value: "Bearer s" }]);
+});
+
+test("agente: pedido do Koda não se confunde com o do agente", () => {
+  assert.equal(pedidoDoNavegador(idDoPedido("abc")), "abc");
+  for (const id of ["12", '"x"', "toolu_1"]) assert.equal(pedidoDoNavegador(id), null);
 });

@@ -25,7 +25,9 @@ import { worktreeInfo } from "./git";
 import type { Preparacao } from "./worktree-logic";
 import { ChangesPanel } from "./components/Changes";
 import { PainelNavegador } from "./components/Navegador";
-import { useNavegador } from "./navegador";
+import { flush } from "./engines/base";
+import { agenteParou, agenteUsando, decidirSite, prepararAgente, acessoDe, useNavegador } from "./navegador";
+import { idDoPedido, pedidoDoNavegador, USAR_SITE, VARIAVEL } from "./navegador-logic";
 import { Sidebar, projectName } from "./components/Sidebar";
 import { MessageItem, Markdown, GrupoDeAcoes } from "./components/Message";
 import { agrupar } from "./acoes-logic";
@@ -288,6 +290,13 @@ export default function App() {
   const proximaRef = useRef<(id: string) => void>(() => {});
   const entregarFilaRef = useRef<(id: string) => void>(() => {});
 
+  /** Fim do turno: o navegador volta a ser da pessoa, e pedido de site em aberto não vale mais. */
+  const soltarNavegador = useCallback((id: string) => {
+    agenteParou(id);
+    const aberto = (i: Item) => i.kind === "permission" && !i.resolved && !!pedidoDoNavegador(i.requestId);
+    if (store.current.get(id)?.items.some(aberto)) patch(id, (x) => ({ ...x, items: x.items.map((i) => (aberto(i) ? { ...i, resolved: "deny" } as Item : i)) }));
+  }, [patch]);
+
   // Eventos dos processos.
   useEffect(() => {
     invoke<string>("home_dir").then((h) => {
@@ -314,6 +323,7 @@ export default function App() {
         return;
       }
       if (kind === "exit") {
+        soltarNavegador(localId);
         adapter.onExit?.(s);
         const errs = stderr.current.get(localId) ?? [];
         stderr.current.delete(localId);
@@ -355,10 +365,43 @@ export default function App() {
       if (depois?.gasto && depois.gasto !== gastoAntes) guardarGasto(depois, gastoAntes, separar(depois.cwd).path);
       if (fx.turnEnded && adapter.id === "codex") setTimeout(() => { lerUsoCodex(); lerGastoCodex(localId); }, 1500);
       if (fx.notify) notify(localId, fx.notify);
-      if (fx.turnEnded) { save(localId); setTimeout(() => proximaRef.current(localId), 50); }
+      if (fx.turnEnded) { soltarNavegador(localId); save(localId); setTimeout(() => proximaRef.current(localId), 50); }
     });
     return () => { un.then((f) => f()); };
   }, [refresh, loadStored, patch, notify, ctxFor, save, commit]);
+
+  // O agente no navegador do projeto (specs/031): quem está usando, e site novo esperando a pessoa.
+  useEffect(() => {
+    const a = listen<{ localId: string; pasta: string; acao: string }>("navegador-agente", ({ payload: { localId, pasta, acao } }) => {
+      const s = store.current.get(localId);
+      if (!s || s.status === "idle") return;
+      agenteUsando(pasta, { localId, quem: adapterOf(s.engine).label, acao });
+      // Na primeira vez a página aparece sozinha; depois vale o que a pessoa escolher.
+      if (navMostrados.has(localId)) return;
+      navMostrados.add(localId);
+      navAbertos.add(localId);
+      window.dispatchEvent(new CustomEvent("koda-navegador", { detail: localId }));
+    });
+    const b = listen<{ id: string; localId: string; site: string }>("navegador-pedido", ({ payload: { id, localId, site } }) => {
+      const s = store.current.get(localId);
+      // "Sem travas" é a escolha da pessoa de não ser perguntada.
+      if (!s || s.status === "idle") { decidirSite(id, "deny").catch(() => {}); return; }
+      if (/^bypass/.test(s.permissionMode ?? "")) { decidirSite(id, "allow").catch(() => {}); return; }
+      const requestId = idDoPedido(id), input = { url: site };
+      patch(localId, (x) => {
+        const f = flush(x);
+        return { ...f, status: "waiting", items: [...f.items, { kind: "permission", requestId, toolName: USAR_SITE, input, canAlways: true }] };
+      });
+      notify(localId, { kind: "permission", tool: USAR_SITE, input, requestId });
+    });
+    const c = listen<{ id: string; localId: string }>("navegador-pedido-fim", ({ payload: { id, localId } }) => {
+      if (store.current.has(localId)) patch(localId, (x) => {
+        const items = x.items.map((i) => (i.kind === "permission" && i.requestId === idDoPedido(id) && !i.resolved ? { ...i, resolved: "deny" as const } : i));
+        return { ...x, items, status: x.status === "waiting" && !items.some((i) => i.kind === "permission" && !i.resolved) ? "running" : x.status };
+      });
+    });
+    return () => { for (const u of [a, b, c]) u.then((f) => f()); };
+  }, [patch, notify]);
 
   // Atalhos globais.
   useEffect(() => {
@@ -415,8 +458,10 @@ export default function App() {
     const s = store.current.get(id)!;
     const adapter = adapterOf(s.engine);
     const cfg = getSettings().engines[s.engine];
-    const { program, args } = adapter.command(s, cfg);
     const r = remoteDe(s.cwd);
+    if (!r.maquina) await prepararAgente(id, s.cwd);
+    const { program, args } = adapter.command(s, cfg);
+    const nav = acessoDe(id);
     if (r.maquina) {
       // Na máquina remota: o programa é o que o teste encontrou lá (o caminho local não vale).
       const p = programaRemoto(program, r.maquina.bins ?? {});
@@ -425,7 +470,7 @@ export default function App() {
       });
     } else {
       await invoke("start_process", {
-        opts: { localId: id, program, args, cwd: s.cwd, env: parseEnv(cfg.env, homeRef.current) },
+        opts: { localId: id, program, args, cwd: s.cwd, env: { ...parseEnv(cfg.env, homeRef.current), ...(nav ? { [VARIAVEL]: nav.segredo } : {}) } },
       });
     }
     patch(id, (x) => ({ ...x, live: true, nova: undefined, reiniciar: undefined }));
@@ -706,6 +751,9 @@ export default function App() {
       status: x.items.some((i) => i.kind === "permission" && !i.resolved && i.requestId !== requestId) ? "waiting" : "running",
       items: x.items.map((i) => (i.kind === "permission" && i.requestId === requestId ? { ...i, resolved: choice, via, respostas } : i)),
     }));
+    // Site novo no navegador: quem perguntou foi o Koda (specs/031).
+    const nav = pedidoDoNavegador(requestId);
+    if (nav) { decidirSite(nav, choice).catch((e) => patch(id, (x) => ({ ...x, items: [...x.items, { kind: "notice", tone: "error", text: String(e) }] }))); return; }
     try {
       // Pergunta com opções: a resposta vai junto no input (specs/012, FR-002).
       adapterOf(s.engine).answer(s, respostas ? { ...item, input: { ...item.input, answers: respostas } } : item, choice, ctxFor(id));
@@ -1001,6 +1049,8 @@ function usePref(key: string, init: string): [string, (v: string) => void] {
 
 /** Conversas com o navegador à vista. Não fica guardado: abrir o Koda não abre navegadores. */
 const navAbertos = new Set<string>();
+/** Conversas em que o painel já abriu sozinho porque o agente usou o navegador. */
+const navMostrados = new Set<string>();
 
 function Chat({
   s, home, alteracoes, compacto, showThinking, onSend, onEnviar, onAgora, onTirarDaFila, onFila, onTarefaNova, onMarca, onAnswer, onInterrupt, onStop, onEncerrar, onOption, onNotice, onPreparar, onSeguir, onFecharPrep, onCancelarPrep, cmp, onVoltarCmp,
@@ -1096,6 +1146,12 @@ function Chat({
   const temNavegador = !!useNavegador().info?.pronto && !separar(s.cwd).machineId;
   const [navLigado, setNavLigado] = useState(() => navAbertos.has(s.localId));
   const verNavegador = navLigado && temNavegador;
+  useEffect(() => {
+    // Em janela estreita ele cobriria a conversa: a pessoa abre pelo globo.
+    const f = (e: Event) => { if ((e as CustomEvent<string>).detail === s.localId && alteracoes === "lado") setNavLigado(true); };
+    window.addEventListener("koda-navegador", f);
+    return () => window.removeEventListener("koda-navegador", f);
+  }, [s.localId, alteracoes]);
   const ligarNavegador = (v: boolean) => { if (v) navAbertos.add(s.localId); else navAbertos.delete(s.localId); setNavLigado(v); };
   const cima = alteracoes === "cima" && (porCima || verNavegador);
   const verAlteracoes = !verNavegador && (alteracoes === "cima" ? porCima : showChanges === "1");

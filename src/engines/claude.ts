@@ -6,6 +6,8 @@ import { comRecap, duracaoDoCache, ehResultadoDoRecap, gastoDoRecap } from "../r
 import { cacheCommands, cacheModels } from "../settings";
 import { modelosClaude } from "../agents-logic";
 import { usoClaude } from "../usage-logic";
+import { acessoDe } from "../navegador";
+import { argsClaude } from "../navegador-logic";
 import { compactou, comVelocidade, novoProcesso, somarClaude } from "../gasto-logic";
 import { ritmoClaude, velocidadeClaude } from "../ritmo-logic";
 import type { FilePatch, SlashCommand } from "../types";
@@ -100,6 +102,8 @@ export const claude: Adapter = {
     ];
     // Só local: um claude antigo na máquina remota não aceitaria a opção (specs/015).
     if (!separar(s.cwd).machineId) args.push("--prompt-suggestions", "true");
+    const nav = acessoDe(s.localId);
+    if (nav) args.push(...argsClaude(nav.url));
     if (s.remoteId) args.push("--resume", s.remoteId);
     if (s.model && s.model !== "default") args.push("--model", s.model);
     if (s.effort) args.push("--effort", s.effort);

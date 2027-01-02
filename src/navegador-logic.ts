@@ -95,6 +95,23 @@ export function abaNova(antes: string[], agora: { tabId: string; active: boolean
   return antes.length && nova && !nova.active ? nova.tabId : null;
 }
 
+/* ---------- o agente no navegador (specs/031) ---------- */
+
+/** Pedido do próprio Koda, e não do agente: a resposta não vai para o protocolo dele. */
+const PREFIXO = "koda-nav:";
+export const USAR_SITE = "Usar um site";
+export const idDoPedido = (id: string) => PREFIXO + id;
+export const pedidoDoNavegador = (requestId: string): string | null => (requestId.startsWith(PREFIXO) ? requestId.slice(PREFIXO.length) : null);
+
+/** Opções do `claude` para esta conversa. O segredo vai por variável: a linha de comando é visível a outros usuários. */
+export const VARIAVEL = "KODA_NAVEGADOR";
+export function argsClaude(url: string): string[] {
+  const servidor = { type: "http", url, headers: { Authorization: `Bearer \${${VARIAVEL}}` } };
+  // Quem pede permissão é o Koda, por site: o Claude não pergunta de novo a cada clique.
+  return ["--mcp-config", JSON.stringify({ mcpServers: { koda: servidor } }), "--allowedTools", "mcp__koda"];
+}
+export const servidorAcp = (url: string, segredo: string) => ({ type: "http", name: "koda", url, headers: [{ name: "Authorization", value: `Bearer ${segredo}` }] });
+
 /** Falha do motor em português. */
 export function erroDoNavegador(e: unknown): string {
   const t = String(e);
