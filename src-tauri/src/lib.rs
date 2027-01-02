@@ -11,6 +11,7 @@ mod celular;
 mod usage;
 mod history;
 mod navegador;
+mod navegador_agentes;
 mod pty;
 mod remote;
 mod store;
@@ -100,6 +101,11 @@ pub fn run() {
             navegador::navegador_copiar,
             navegador::navegador_fechar,
             navegador::navegador_apagar_logins,
+            navegador::navegador_agente_ligar,
+            navegador::navegador_agente_decidir,
+            navegador::navegador_agente_parou,
+            navegador::navegador_controle,
+            navegador::navegador_sites,
         ])
         // Fechou a janela principal: o ícone e o painel flutuantes não ficam sozinhos (specs/013).
         .on_window_event(|w, e| {

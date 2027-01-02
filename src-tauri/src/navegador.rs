@@ -4,6 +4,7 @@
 //! transmite a página como imagens. Nada disso vem no instalador: a pessoa baixa se quiser.
 //! Cada projeto tem o seu navegador, com perfil próprio, separado do navegador da pessoa.
 
+use crate::navegador_agentes::Nucleo;
 use futures_util::{SinkExt, StreamExt};
 use serde::Serialize;
 use serde_json::Value;
@@ -12,7 +13,7 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tauri::ipc::Channel;
 use tauri::{AppHandle, Emitter, Manager, State, WebviewWindow};
@@ -51,6 +52,7 @@ pub struct Navegador {
     /// Quem está mostrando cada projeto: o número distingue uma tela nova da anterior.
     telas: Mutex<HashMap<String, (u64, UnboundedSender<String>)>>,
     baixando: Mutex<Option<tauri::async_runtime::JoinHandle<Result<(), String>>>>,
+    agentes: std::sync::OnceLock<Arc<Nucleo>>,
     /// Só há o que encerrar na saída se algum navegador foi aberto.
     usado: AtomicBool,
 }
@@ -66,7 +68,7 @@ fn motor(base: &Path) -> PathBuf {
 }
 
 /// Nome do projeto para o motor: só letras e números, curto (o caminho do soquete tem limite).
-fn chave(pasta: &str) -> String {
+pub(crate) fn chave(pasta: &str) -> String {
     Sha256::digest(pasta.as_bytes()).iter().take(8).map(|b| format!("{b:02x}")).collect()
 }
 
@@ -377,7 +379,7 @@ fn comando(b: &Path, sessao: &str, args: &[&str]) -> Result<std::process::Comman
 }
 
 /// Roda um comando curto do motor e devolve o `data` da resposta.
-fn rodar(b: &Path, sessao: &str, args: &[&str], limite: Duration) -> Result<Value, String> {
+pub(crate) fn rodar(b: &Path, sessao: &str, args: &[&str], limite: Duration) -> Result<Value, String> {
     let perfil = b.join("perfis").join(sessao);
     criar_pasta(&perfil)?;
     let mut c = comando(b, sessao, args)?;
@@ -434,11 +436,11 @@ fn resposta(saida: &str) -> Result<Value, String> {
     }
 }
 
-const CURTO: Duration = Duration::from_secs(15);
-const PAGINA: Duration = Duration::from_secs(45);
+pub(crate) const CURTO: Duration = Duration::from_secs(15);
+pub(crate) const PAGINA: Duration = Duration::from_secs(45);
 
 /// Só páginas da web: o motor também abriria `file://`.
-fn endereco_ok(url: &str) -> bool {
+pub(crate) fn endereco_ok(url: &str) -> bool {
     tauri::Url::parse(url).is_ok_and(|u| matches!(u.scheme(), "http" | "https") && u.host_str().is_some())
 }
 
@@ -613,6 +615,60 @@ pub async fn navegador_apagar_logins(app: AppHandle, janela: WebviewWindow, past
     bloqueando(move || apagar(&p)).await
 }
 
+/* ---------------- agentes (specs/031) ---------------- */
+
+fn agentes(app: &AppHandle) -> Result<Arc<Nucleo>, String> {
+    let b = base(app)?;
+    let app2 = app.clone();
+    Ok(app.state::<Navegador>().agentes.get_or_init(|| Nucleo::novo(b, Box::new(move |nome, dados| {
+        // O agente pode ter reaberto o navegador depois de um `encerrar`.
+        app2.state::<Navegador>().usado.store(true, Ordering::SeqCst);
+        let _ = app2.emit_to("main", nome, dados);
+    }))).clone())
+}
+
+/// Endereço e segredo das ferramentas desta conversa, ou nada se o navegador não está instalado.
+#[tauri::command]
+pub fn navegador_agente_ligar(app: AppHandle, janela: WebviewWindow, local_id: String, pasta: String) -> Result<Option<(String, String)>, String> {
+    so_principal(&janela)?;
+    let b = base(&app)?;
+    if !motor(&b).is_file() || chrome(&b).is_none() {
+        return Ok(None);
+    }
+    app.state::<Navegador>().usado.store(true, Ordering::SeqCst);
+    agentes(&app)?.ligar(&local_id, &pasta).map(Some)
+}
+
+#[tauri::command]
+pub fn navegador_agente_decidir(app: AppHandle, janela: WebviewWindow, pedido: String, permitir: bool, sempre: bool) -> Result<(), String> {
+    so_principal(&janela)?;
+    agentes(&app)?.decidir(&pedido, permitir, sempre)
+}
+
+#[tauri::command]
+pub fn navegador_agente_parou(app: AppHandle, janela: WebviewWindow, local_id: String) -> Result<(), String> {
+    so_principal(&janela)?;
+    agentes(&app)?.parou(&local_id);
+    Ok(())
+}
+
+/// A pessoa assume (`true`) ou devolve (`false`) o controle do navegador do projeto.
+#[tauri::command]
+pub fn navegador_controle(app: AppHandle, janela: WebviewWindow, pasta: String, pessoa: bool) -> Result<(), String> {
+    so_principal(&janela)?;
+    agentes(&app)?.controlar(&pasta, pessoa);
+    Ok(())
+}
+
+#[tauri::command]
+pub fn navegador_sites(app: AppHandle, pasta: String, esquecer: bool) -> Result<Vec<String>, String> {
+    let n = agentes(&app)?;
+    if esquecer {
+        n.esquecer_sites(&pasta)?;
+    }
+    Ok(n.sites(&pasta))
+}
+
 async fn fechar_todos(app: &AppHandle) {
     let app = app.clone();
     let _ = bloqueando(move || { encerrar(&app); Ok(()) }).await;
@@ -679,7 +735,7 @@ mod tests {
         assert!(chrome_do_anuncio(&com(&bom, "../fora"), "linux64").is_none());
     }
 
-    /// Com o motor e o Chrome de verdade: `KODA_NAV_BASE=<pasta> cargo test navegador -- --ignored`.
+    /// Com o motor e o Chrome de verdade, e uma página comprida (3000 px) em 127.0.0.1:8931: `KODA_NAV_BASE=<pasta> cargo test navegador -- --ignored`.
     #[test]
     #[ignore]
     fn de_verdade() {

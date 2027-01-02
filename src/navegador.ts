@@ -41,6 +41,46 @@ export async function removerNavegador(logins: boolean) {
   await atualizarInfo();
 }
 
+/* ---------- o agente no navegador (specs/031) ---------- */
+
+const PREF_AGENTES = "koda.navegador.agentes";
+export const agentesLigados = () => localStorage.getItem(PREF_AGENTES) !== "0";
+export const ligarAgentes = (v: boolean) => { localStorage.setItem(PREF_AGENTES, v ? "1" : "0"); mudar({}); };
+
+const acessos = new Map<string, { url: string; segredo: string }>();
+/** Antes de o agente subir: dá a ele as ferramentas do navegador, se a pessoa instalou. */
+export async function prepararAgente(localId: string, pasta: string): Promise<void> {
+  acessos.delete(localId);
+  if (!agentesLigados()) return;
+  const r = await invoke<[string, string] | null>("navegador_agente_ligar", { localId, pasta }).catch(() => null);
+  if (r) acessos.set(localId, { url: r[0], segredo: r[1] });
+}
+export const acessoDe = (localId: string) => acessos.get(localId);
+
+export type Uso = { localId: string; quem: string; acao: string };
+/** Quem está usando o navegador de cada projeto, e onde a pessoa assumiu. */
+let usos: { uso: Record<string, Uso>; controle: Record<string, boolean> } = { uso: {}, controle: {} };
+const mudarUso = (n: typeof usos) => { usos = n; ouvintes.forEach((f) => f()); };
+export const useUsoDoNavegador = () => useSyncExternalStore((f) => { ouvintes.add(f); return () => { ouvintes.delete(f); }; }, () => usos);
+
+export const agenteUsando = (pasta: string, u: Uso) => mudarUso({ ...usos, uso: { ...usos.uso, [pasta]: u } });
+/** O turno acabou: o navegador volta a ser só da pessoa. */
+export function agenteParou(localId: string) {
+  if (!acessos.has(localId)) return;
+  const pastas = Object.keys(usos.uso).filter((p) => usos.uso[p].localId === localId);
+  invoke("navegador_agente_parou", { localId }).catch(() => {});
+  if (!pastas.length) return;
+  const uso = { ...usos.uso }, controle = { ...usos.controle };
+  for (const p of pastas) { delete uso[p]; delete controle[p]; }
+  mudarUso({ uso, controle });
+}
+export async function controlar(pasta: string, pessoa: boolean) {
+  await invoke("navegador_controle", { pasta, pessoa });
+  mudarUso({ ...usos, controle: { ...usos.controle, [pasta]: pessoa } });
+}
+export const decidirSite = (pedido: string, escolha: "allow" | "always" | "deny") =>
+  invoke<void>("navegador_agente_decidir", { pedido, permitir: escolha !== "deny", sempre: escolha === "always" });
+
 /** Uma ligação por vez: abrir e fechar depressa não pode terminar fora de ordem. */
 let vez: Promise<unknown> = Promise.resolve();
 const emOrdem = <T>(f: () => Promise<T>): Promise<T> => {
@@ -85,7 +125,11 @@ export const colar = (pasta: string, valor: string) => depoisDaFila(pasta).then(
 export const copiar = (pasta: string) => depoisDaFila(pasta).then(() => invoke<string>("navegador_copiar", { pasta }));
 /** Fecha de verdade e libera a memória. Os logins ficam. */
 export const fechar = (pasta: string) => emOrdem(() => invoke<void>("navegador_fechar", { pasta }));
-export const apagarLogins = (pasta: string) => emOrdem(() => invoke<void>("navegador_apagar_logins", { pasta }));
+/** Logins, dados e os sites liberados para os agentes. */
+export const apagarLogins = (pasta: string) => emOrdem(async () => {
+  await invoke("navegador_apagar_logins", { pasta });
+  await invoke("navegador_sites", { pasta, esquecer: true });
+});
 
 const CHAVE = "koda.navegador.ultimo";
 const ultimos = (): Record<string, string> => { try { return JSON.parse(localStorage.getItem(CHAVE) ?? "{}"); } catch { return {}; } };

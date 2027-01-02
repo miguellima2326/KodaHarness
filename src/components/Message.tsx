@@ -1,3 +1,4 @@
+import { pedidoDoNavegador } from "../navegador-logic";
 import { memo, useEffect, useMemo, useRef, useState } from "react";
 import { useAtalhoDoCartao } from "../atalho";
 import { opcoesDoPedido } from "../atalho-logic";
@@ -267,6 +268,7 @@ export function PermissionCard({
   const done = item.resolved;
   const patches = useMemo(() => patchesFor(item.toolName, item.input), [item.toolName, item.input]);
   const cmd = item.input?.command;
+  const site = !!pedidoDoNavegador(item.requestId);
   const opcoes = opcoesDoPedido(!!item.canAlways);
   const raiz = useAtalhoDoCartao(!done, (n) => {
     const escolha = n === "enter" ? undefined : opcoes[n - 1];
@@ -286,13 +288,14 @@ export function PermissionCard({
         <div className="perm-body">
           {patches.length ? patches.map((p, i) => <DiffView key={i} patch={p} cwd={cwd} />)
             : cmd ? <pre className="hl cmd"><code dangerouslySetInnerHTML={{ __html: "<span class='prompt'>$</span> " + highlightBlock(cmd, "bash") }} /></pre>
+            : site ? <p className="perm-txt">O agente quer usar <b>{item.input?.url}</b> no navegador integrado. Ele vê o que você vê logado e pode clicar e escrever. "Sempre" vale para este projeto.</p>
             : item.input && Object.keys(item.input).length ? <pre className="hl"><code dangerouslySetInnerHTML={{ __html: highlightBlock(JSON.stringify(item.input, null, 2), "json") }} /></pre>
             : null}
         </div>
       )}
       {done ? (
         <div className="perm-result">
-          {done === "deny" ? "Negado" : done === "always" ? "Permitido (sempre nesta sessão)" : "Permitido"}{item.via === "aviso" ? " pelo aviso" : item.via === "fila" ? " pela fila de pedidos" : item.via === "telinha" ? " pela telinha flutuante" : ""}
+          {done === "deny" ? "Negado" : done === "always" ? `Permitido (sempre ${site ? "neste projeto" : "nesta sessão"})` : "Permitido"}{item.via === "aviso" ? " pelo aviso" : item.via === "fila" ? " pela fila de pedidos" : item.via === "telinha" ? " pela telinha flutuante" : ""}
         </div>
       ) : (
         <div className="perm-actions">
