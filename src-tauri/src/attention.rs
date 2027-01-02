@@ -1,10 +1,11 @@
 //! Chamar a atenção da pessoa (specs/004): número de sessões esperando no ícone e no título,
 //! e trazer a janela para frente quando ela clica num aviso.
 
-use tauri::{AppHandle, Manager, WebviewWindow};
+use tauri::{AppHandle, Manager, Window};
 
-fn main_window(app: &AppHandle) -> Result<WebviewWindow, String> {
-    app.get_webview_window("main").ok_or_else(|| "janela principal não encontrada".into())
+/// A janela, e não a `WebviewWindow`: com o navegador integrado aberto ela tem mais de uma página dentro.
+fn main_window(app: &AppHandle) -> Result<Window, String> {
+    app.get_window("main").ok_or_else(|| "janela principal não encontrada".into())
 }
 
 /// Linux: sinal `com.canonical.Unity.LauncherEntry.Update`, que o gerenciador de tarefas do

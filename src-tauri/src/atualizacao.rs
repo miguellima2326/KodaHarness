@@ -9,7 +9,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 use std::time::Duration;
 use tauri::utils::config::BundleType;
-use tauri::{AppHandle, Emitter, Manager, State, WebviewWindow};
+use tauri::{AppHandle, Emitter, Manager, State, Webview};
 use tauri_plugin_updater::{Error, Update, UpdaterExt};
 
 const REPO: &str = "https://github.com/miguellima2326/KodaHarness/releases";
@@ -121,7 +121,7 @@ struct Progresso {
     total: Option<u64>,
 }
 
-fn so_principal(w: &WebviewWindow) -> Result<(), String> {
+fn so_principal(w: &Webview) -> Result<(), String> {
     if w.label() == "main" { Ok(()) } else { Err("só a janela principal atualiza o Koda".into()) }
 }
 
@@ -139,7 +139,6 @@ pub fn limpar_cache(app: &AppHandle) {
 fn encerrar_tudo(app: &AppHandle) {
     crate::engine::kill_all(&app.state::<crate::engine::Engines>());
     crate::pty::kill_all(&app.state::<crate::pty::Terms>());
-    crate::navegador::encerrar(app);
 }
 
 fn parar_download(st: &Atualizacao) {
@@ -155,7 +154,7 @@ pub fn atualizacao_info(app: AppHandle) -> Info {
 }
 
 #[tauri::command]
-pub async fn atualizacao_procurar(app: AppHandle, janela: WebviewWindow, canal: String) -> Result<Option<Versao>, String> {
+pub async fn atualizacao_procurar(app: AppHandle, janela: Webview, canal: String) -> Result<Option<Versao>, String> {
     so_principal(&janela)?;
     if modo(tipo(&app)) == "nao" {
         return Err("Esta instalação não se atualiza sozinha.".into());
@@ -193,7 +192,7 @@ pub async fn atualizacao_procurar(app: AppHandle, janela: WebviewWindow, canal: 
 }
 
 #[tauri::command]
-pub async fn atualizacao_baixar(app: AppHandle, janela: WebviewWindow) -> Result<(), String> {
+pub async fn atualizacao_baixar(app: AppHandle, janela: Webview) -> Result<(), String> {
     so_principal(&janela)?;
     if modo(tipo(&app)) != "app" {
         return Err("Esta instalação atualiza pela página de download.".into());
@@ -240,7 +239,7 @@ pub async fn atualizacao_baixar(app: AppHandle, janela: WebviewWindow) -> Result
 }
 
 #[tauri::command]
-pub fn atualizacao_cancelar(app: AppHandle, janela: WebviewWindow, st: State<Atualizacao>) -> Result<(), String> {
+pub fn atualizacao_cancelar(app: AppHandle, janela: Webview, st: State<Atualizacao>) -> Result<(), String> {
     so_principal(&janela)?;
     if st.instalando.load(Ordering::SeqCst) {
         return Err("a instalação já começou".into());
@@ -252,7 +251,7 @@ pub fn atualizacao_cancelar(app: AppHandle, janela: WebviewWindow, st: State<Atu
 
 /// Só volta se der erro. Quem confere se há agente trabalhando é a interface.
 #[tauri::command]
-pub async fn atualizacao_instalar(app: AppHandle, janela: WebviewWindow) -> Result<(), String> {
+pub async fn atualizacao_instalar(app: AppHandle, janela: Webview) -> Result<(), String> {
     so_principal(&janela)?;
     if modo(tipo(&app)) != "app" {
         return Err("Esta instalação atualiza pela página de download.".into());

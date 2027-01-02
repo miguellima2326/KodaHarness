@@ -26,7 +26,7 @@ import type { Preparacao } from "./worktree-logic";
 import { ChangesPanel } from "./components/Changes";
 import { PainelNavegador } from "./components/Navegador";
 import { flush } from "./engines/base";
-import { agenteParou, agenteUsando, decidirSite, prepararAgente, acessoDe, useNavegador } from "./navegador";
+import { agenteParou, agenteUsando, decidirSite, prepararAgente, acessoDe, useNavegadorLigado } from "./navegador";
 import { idDoPedido, pedidoDoNavegador, USAR_SITE, VARIAVEL } from "./navegador-logic";
 import { Sidebar, projectName } from "./components/Sidebar";
 import { MessageItem, Markdown, GrupoDeAcoes } from "./components/Message";
@@ -1143,7 +1143,7 @@ function Chat({
     if (n.ligado !== (showChanges === "1")) setShowChanges(n.ligado ? "1" : "0");
   }
   // O navegador usa o mesmo lugar das alterações; enquanto ele está à vista, elas esperam (specs/030).
-  const temNavegador = !!useNavegador().info?.pronto && !separar(s.cwd).machineId;
+  const temNavegador = useNavegadorLigado() && !separar(s.cwd).machineId;
   const [navLigado, setNavLigado] = useState(() => navAbertos.has(s.localId));
   const verNavegador = navLigado && temNavegador;
   useEffect(() => {

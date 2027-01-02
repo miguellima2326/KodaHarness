@@ -1,8 +1,8 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Janela principal e painel flutuante",
-  "windows": [
+  "description": "Janela principal e painel flutuante. Por webview, e não por janela: as páginas do navegador integrado ficam dentro da principal e não entram aqui",
+  "webviews": [
     "main",
     "painel",
     "bolha"

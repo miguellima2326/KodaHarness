@@ -1,15 +1,16 @@
 import { useEffect, useRef, useState } from "react";
-import { AlertTriangle, ArrowLeft, ArrowRight, CheckCircle2, Download, ExternalLink, Globe, Hand, Loader2, Monitor, RotateCw, Trash2, X } from "lucide-react";
+import { listen } from "@tauri-apps/api/event";
+import { AlertTriangle, ArrowLeft, ArrowRight, CheckCircle2, ExternalLink, Globe, Hand, Loader2, Monitor, RotateCw, Trash2, X } from "lucide-react";
 import { abrirFora } from "../abrir";
 import {
-  agentesLigados, apagarLogins, atualizarInfo, baixarNavegador, cancelarDownload, colar, controlar, copiar, enviar, fechar, gravarCopia, guardarEndereco, ir, ligarAgentes, mostrar, removerNavegador, ultimoEndereco, useNavegador, useUsoDoNavegador,
+  abasDe, apagarLogins, controlar, fechar, guardarEndereco, ir, ligarAgentes, ligarNavegadorIntegrado, mostrar, travar, ultimoEndereco, useAgentesLigados, useNavegadorLigado, useUsoDoNavegador, type Aba,
 } from "../navegador";
-import { abaNova, enderecoCurto, enderecoDe, erroDoNavegador, medidas, mega, modificadores, partesDoTexto, pontoNaPagina, tecla, type Area } from "../navegador-logic";
+import { enderecoCurto, enderecoDe, erroDoNavegador, lugarDe, mesmoLugar, pontosDe, type Lugar } from "../navegador-logic";
 
-type Aba = { tabId: string; title: string; url: string; active: boolean };
-const BOTOES = ["left", "middle", "right", "back", "forward"];
+/** Avisos pequenos e passageiros do Koda: ficam atrás da página, em vez de fazê-la sumir. */
+const DEIXA_PASSAR = ".cel-chip, .copiado";
 
-/** Página ao lado da conversa (specs/030). O navegador é do projeto: as conversas dele usam o mesmo. */
+/** Página ao lado da conversa (specs/032). O navegador é do projeto: as conversas dele usam o mesmo. */
 export function PainelNavegador({ pasta, modo, inicial, onClose }: {
   pasta: string;
   modo: "lado" | "cima";
@@ -18,169 +19,88 @@ export function PainelNavegador({ pasta, modo, inicial, onClose }: {
   onClose: () => void;
 }) {
   const area = useRef<HTMLDivElement>(null);
-  const img = useRef<HTMLImageElement>(null);
-  const campo = useRef<HTMLTextAreaElement>(null);
   const barra = useRef<HTMLInputElement>(null);
-  const pagina = useRef<Area>({ largura: 800, altura: 600 });
-  const [estado, setEstado] = useState<"abrindo" | "aberto" | "fechou">("abrindo");
+  const [situacao, setSituacao] = useState<"aberto" | "outra" | "falhou">("aberto");
   const [vez, setVez] = useState(0);
   const [abas, setAbas] = useState<Aba[]>([]);
   const [texto, setTexto] = useState("");
   const [editando, setEditando] = useState(false);
-  const [carregando, setCarregando] = useState(0);
-  const [erro, setErro] = useState("");
+  const [aviso, setAviso] = useState<{ texto: string; ruim: boolean } | null>(null);
   const [computador, setComputador] = useState(() => localStorage.getItem("koda.navegador.computador") === "1");
+  const comoComputador = useRef(computador);
+  comoComputador.current = computador;
   const [limpar, setLimpar] = useState(false);
-  const atual = abas.find((a) => a.active);
-  const url = atual?.url ?? "";
+  const atual = abas.find((a) => a.ativa);
+  const url = atual?.url ?? "", vazia = !url || url === "about:blank";
+  const erro = (e: unknown) => setAviso({ texto: erroDoNavegador(e), ruim: true });
   // O agente está usando: a página é dele até a pessoa assumir (specs/031).
   const { uso, controle } = useUsoDoNavegador();
   const agente = uso[pasta], meu = !!agente && !!controle[pasta], travado = !!agente && !meu;
-  const trocar = (pessoa: boolean) => controlar(pasta, pessoa).then(() => { if (pessoa) campo.current?.focus(); }).catch((e) => setErro(String(e)));
+  const trocar = (pessoa: boolean) => controlar(pasta, pessoa).then(() => { if (pessoa) return ir(pasta, "focar"); }).catch(erro);
+  const pedir = (acao: string, valor?: string) => { setAviso(null); ir(pasta, acao, valor).catch(erro); };
 
-  const tamanho = () => medidas({ largura: area.current!.clientWidth, altura: area.current!.clientHeight }, computador);
-  const pedir = async (acao: string, mais?: Parameters<typeof ir>[2]) => {
-    setErro("");
-    setCarregando((n) => n + 1);
-    try { await ir(pasta, acao, mais); } catch (e) { setErro(erroDoNavegador(e)); }
-    setCarregando((n) => n - 1);
-  };
+  useEffect(() => { travar(pasta, travado); }, [pasta, travado]);
+  useEffect(() => () => { travar(pasta, false); }, [pasta]);
 
+  const abaVazia = useRef(vazia);
+  abaVazia.current = vazia;
   useEffect(() => {
-    let primeira = true, ids: string[] = [];
-    setEstado("abrindo");
-    setErro("");
-    return mostrar(pasta, tamanho(), (m) => {
-      if (m.type === "frame") {
-        pagina.current = { largura: m.metadata.deviceWidth, altura: m.metadata.deviceHeight };
-        const el = img.current!;
-        // Só pede a próxima depois de desenhar esta.
-        el.onload = el.onerror = () => enviar(pasta, { type: "ack", seq: m.seq });
-        el.src = `data:image/jpeg;base64,${m.data}`;
-      } else if (m.type === "tabs") {
-        setAbas(m.tabs);
-        const nova = abaNova(ids, m.tabs);
-        ids = m.tabs.map((a: Aba) => a.tabId);
-        if (nova) pedir("aba", { valor: nova });
-        const u: string = m.tabs.find((a: Aba) => a.active)?.url ?? "";
-        if (/^https?:/.test(u)) guardarEndereco(pasta, u);
-        else if (primeira && u === "about:blank") {
-          const ir1 = ultimoEndereco(pasta) ?? inicial;
-          if (ir1) pedir("abrir", { valor: ir1 });
-        }
-        primeira = false;
-      } else if (m.type === "url") {
-        setAbas((l) => l.map((a) => (a.active ? { ...a, url: m.url } : a)));
-        if (/^https?:/.test(m.url)) guardarEndereco(pasta, m.url);
-      } else if (m.type === "fim") setEstado("fechou");
-    }, () => { setEstado("aberto"); campo.current?.focus(); }, (e) => { setEstado("fechou"); setErro(erroDoNavegador(e)); });
+    setSituacao("aberto");
+    const receber = (l: Aba[]) => {
+      setAbas((antes) => (JSON.stringify(antes) === JSON.stringify(l) ? antes : l));
+      const u = l.find((a) => a.ativa)?.url ?? "";
+      if (/^https?:/.test(u) && u !== ultimoEndereco(pasta)) guardarEndereco(pasta, u);
+    };
+    const un = [
+      listen<{ pasta: string; abas: Aba[] }>("navegador-abas", ({ payload: p }) => { if (p.pasta === pasta) receber(p.abas); }),
+      listen<{ pasta: string; nome: string | null; ok: boolean }>("navegador-baixou", ({ payload: p }) => {
+        if (p.pasta === pasta) setAviso({ texto: p.ok ? `Baixado na pasta de downloads${p.nome ? `: ${p.nome}` : "."}` : "O download falhou.", ruim: !p.ok });
+      }),
+    ];
+    // Muita página troca o endereço sem carregar de novo, e isso não avisa.
+    const conferir = window.setInterval(() => { abasDe(pasta).then(receber).catch(() => {}); }, 1000);
+
+    // A página é uma janela do sistema por cima do painel: acompanha o lugar dele e some quando
+    // um menu ou aviso do Koda abre em cima.
+    const agora = (): Lugar | null => {
+      const el = area.current;
+      const l = el && lugarDe(el.getBoundingClientRect(), comoComputador.current);
+      if (!l || abaVazia.current) return null;
+      const coberta = pontosDe(l).some(({ x, y }) => {
+        const t = document.elementFromPoint(x, y);
+        return !!t && !el.contains(t) && !t.closest(DEIXA_PASSAR);
+      });
+      return coberta ? null : l;
+    };
+    const comeco = lugarDe(area.current!.getBoundingClientRect(), comoComputador.current) ?? { x: 0, y: 0, largura: 800, altura: 600, zoom: 1 };
+    const pagina = mostrar(pasta, comeco, ultimoEndereco(pasta) ?? inicial, () => setSituacao("outra"), (e) => { setSituacao("falhou"); erro(e); });
+    let ultimo: Lugar | null = comeco;
+    const acompanhar = () => {
+      const l = agora();
+      if (mesmoLugar(l, ultimo)) return;
+      ultimo = l;
+      pagina.mover(l);
+    };
+    const ro = new ResizeObserver(acompanhar);
+    ro.observe(area.current!);
+    const relogio = window.setInterval(acompanhar, 100);
+    return () => {
+      ro.disconnect();
+      clearInterval(relogio);
+      clearInterval(conferir);
+      pagina.soltar();
+      un.forEach((p) => p.then((f) => f()));
+    };
   }, [pasta, vez]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // A página acompanha o tamanho do painel.
-  useEffect(() => {
-    if (estado !== "aberto") return;
-    let t = 0, antes = JSON.stringify(tamanho());
-    const ajustar = () => {
-      const m = tamanho();
-      if (m.largura < 50 || JSON.stringify(m) === antes) return;
-      antes = JSON.stringify(m);
-      ir(pasta, "tamanho", m).catch(() => {});
-    };
-    const ro = new ResizeObserver(() => { clearTimeout(t); t = window.setTimeout(ajustar, 150); });
-    ro.observe(area.current!);
-    ir(pasta, "tamanho", tamanho()).catch(() => {});
-    return () => { clearTimeout(t); ro.disconnect(); };
-  }, [estado, computador]); // eslint-disable-line react-hooks/exhaustive-deps
-
   useEffect(() => { if (!editando) setTexto(enderecoCurto(url)); }, [url, editando]);
-
-  /** Depois de um clique ou Enter: link que abre em outra aba. */
-  const conferir = useRef(0);
-  const conferirAbas = () => {
-    clearTimeout(conferir.current);
-    conferir.current = window.setTimeout(() => { ir(pasta, "abas").catch(() => {}); }, 350);
-  };
-  useEffect(() => () => clearTimeout(conferir.current), []);
-
-  /* ---------- mouse ---------- */
-  const apertado = useRef("none");
-  const ponto = (e: { clientX: number; clientY: number }) => {
-    const r = area.current!.getBoundingClientRect();
-    return pontoNaPagina(e.clientX - r.left, e.clientY - r.top, { largura: r.width, altura: r.height }, pagina.current);
-  };
-  const mouse = (eventType: string, e: React.MouseEvent, mais: object = {}) => {
-    const p = ponto(e);
-    if (p) enviar(pasta, { type: "input_mouse", eventType, ...p, button: apertado.current, clickCount: 0, modifiers: modificadores(e), ...mais });
-  };
-  // Um movimento por quadro basta.
-  const mover = useRef<React.MouseEvent | null>(null);
-  const aoMover = (e: React.MouseEvent) => {
-    if (!mover.current) requestAnimationFrame(() => { const u = mover.current; mover.current = null; if (u && area.current) mouse("mouseMoved", u); });
-    mover.current = e;
-  };
-  const aoApertar = (e: React.PointerEvent) => {
-    e.preventDefault();
-    campo.current?.focus();
-    // Arrastar para fora do painel continua valendo até soltar.
-    e.currentTarget.setPointerCapture(e.pointerId);
-    apertado.current = BOTOES[e.button] ?? "left";
-    mover.current = null;
-    mouse("mousePressed", e, { clickCount: cliques(e) });
-  };
-  const ultimo = useRef({ t: 0, x: 0, y: 0, n: 0 });
-  const cliques = (e: React.MouseEvent) => {
-    const u = ultimo.current, perto = Math.abs(u.x - e.clientX) < 5 && Math.abs(u.y - e.clientY) < 5;
-    ultimo.current = { t: e.timeStamp, x: e.clientX, y: e.clientY, n: perto && e.timeStamp - u.t < 400 ? Math.min(u.n + 1, 3) : 1 };
-    return ultimo.current.n;
-  };
-  const aoSoltar = (e: React.PointerEvent) => {
-    if (apertado.current === "none") return;
-    mover.current = null;
-    mouse("mouseReleased", e, { clickCount: ultimo.current.n });
-    apertado.current = "none";
-    conferirAbas();
-  };
-  const aoRolar = (e: React.WheelEvent) => {
-    const f = e.deltaMode === 1 ? 32 : e.deltaMode === 2 ? pagina.current.altura : 1;
-    mouse("mouseWheel", e, { deltaX: e.deltaX * f, deltaY: e.deltaY * f });
-  };
-
-  /* ---------- teclado ---------- */
-  const aoTeclar = (e: React.KeyboardEvent) => {
-    if (travado) return;
-    const a = tecla({
-      key: e.key, code: e.code, keyCode: e.keyCode, ctrlKey: e.ctrlKey, altKey: e.altKey, shiftKey: e.shiftKey, metaKey: e.metaKey,
-      isComposing: e.nativeEvent.isComposing, altGr: e.getModifierState("AltGraph"),
-    });
-    if (a.tipo === "koda") return;
-    e.stopPropagation();
-    if (a.tipo === "campo") return;
-    e.preventDefault();
-    if (a.tipo === "tecla") { a.msgs.forEach((m) => enviar(pasta, m)); if (e.key === "Enter") conferirAbas(); }
-    else if (a.tipo === "endereco") barra.current?.select();
-    else if (a.tipo === "ir") pedir(a.acao);
-    else gravarCopia(copiar(pasta)).then((copiou) => {
-      if (copiou && a.recortar) for (const eventType of ["keyDown", "keyUp"]) enviar(pasta, { type: "input_keyboard", eventType, key: "Delete", code: "Delete", windowsVirtualKeyCode: 46 });
-    }).catch((x) => setErro(erroDoNavegador(x)));
-  };
-  const escrever = async (t: string) => {
-    const { tipo, partes } = partesDoTexto(t);
-    try {
-      for (const p of partes) {
-        if (tipo === "letra") enviar(pasta, { type: "input_keyboard", eventType: "char", text: p });
-        else await colar(pasta, p);
-      }
-    } catch (e) { setErro(erroDoNavegador(e)); }
-  };
-  /** Texto que o teclado montou (acento, emoji): vai inteiro e o campo volta a ficar vazio. */
-  const esvaziar = () => { const c = campo.current!; escrever(c.value); c.value = ""; };
 
   const navegar = () => {
     const u = enderecoDe(texto);
     if (!u) return;
     barra.current?.blur();
-    campo.current?.focus();
-    pedir("abrir", { valor: u });
+    setAviso(null);
+    ir(pasta, "abrir", u).then(() => ir(pasta, "focar")).catch(erro);
   };
   const fecharTudo = () => { if (meu) trocar(false); fechar(pasta).catch(() => {}); onClose(); };
 
@@ -189,7 +109,7 @@ export function PainelNavegador({ pasta, modo, inicial, onClose }: {
       <div className="nav-head">
         <button className="icon-btn" title="Voltar (Alt+←)" aria-label="Voltar" disabled={travado} onClick={() => pedir("voltar")}><ArrowLeft size={15} /></button>
         <button className="icon-btn" title="Avançar (Alt+→)" aria-label="Avançar" disabled={travado} onClick={() => pedir("avancar")}><ArrowRight size={15} /></button>
-        <button className="icon-btn" title="Recarregar (Ctrl+R)" aria-label="Recarregar" disabled={travado} onClick={() => pedir("recarregar")}>{carregando > 0 ? <Loader2 size={14} className="spin" /> : <RotateCw size={14} />}</button>
+        <button className="icon-btn" title="Recarregar (Ctrl+R)" aria-label="Recarregar" disabled={travado} onClick={() => pedir("recarregar")}>{atual?.carregando ? <Loader2 size={14} className="spin" /> : <RotateCw size={14} />}</button>
         <input
           ref={barra} className="nav-endereco" disabled={travado} value={texto} spellCheck={false} placeholder="Endereço ou busca" aria-label="Endereço"
           onChange={(e) => setTexto(e.target.value)} onFocus={(e) => { setEditando(true); const el = e.currentTarget; setTimeout(() => el.select()); }}
@@ -197,7 +117,7 @@ export function PainelNavegador({ pasta, modo, inicial, onClose }: {
         />
         <button className={`icon-btn ${computador ? "on" : ""}`} title="Ver na largura de um computador" aria-label="Ver na largura de um computador" aria-pressed={computador}
           onClick={() => { localStorage.setItem("koda.navegador.computador", computador ? "0" : "1"); setComputador(!computador); }}><Monitor size={14} /></button>
-        <button className="icon-btn" title="Abrir no seu navegador" aria-label="Abrir no seu navegador" disabled={!/^https?:/.test(url)} onClick={() => { abrirFora(url).catch((e) => setErro(String(e))); }}><ExternalLink size={14} /></button>
+        <button className="icon-btn" title="Abrir no seu navegador" aria-label="Abrir no seu navegador" disabled={!/^https?:/.test(url)} onClick={() => { abrirFora(url).catch(erro); }}><ExternalLink size={14} /></button>
         <button className="icon-btn" title="Apagar os logins deste projeto" aria-label="Apagar os logins deste projeto" onClick={() => setLimpar(!limpar)}><Trash2 size={14} /></button>
         <button className="icon-btn" title="Fechar o navegador (os logins ficam salvos)" aria-label="Fechar o navegador" onClick={fecharTudo}><X size={15} /></button>
       </div>
@@ -216,88 +136,57 @@ export function PainelNavegador({ pasta, modo, inicial, onClose }: {
             setLimpar(false);
             setAbas([]);
             guardarEndereco(pasta, null);
-            apagarLogins(pasta).then(() => { atualizarInfo(); setVez((n) => n + 1); }).catch((e) => setErro(erroDoNavegador(e)));
+            apagarLogins(pasta).then(() => setVez((n) => n + 1)).catch(erro);
           }}>Apagar</button>
         </div>
       )}
       {abas.length > 1 && (
         <div className="term-tabs">
           {abas.map((a) => (
-            <div key={a.tabId} className={`term-tab ${a.active ? "sel" : ""}`} title={a.url} onClick={() => !a.active && pedir("aba", { valor: a.tabId })}>
-              <span className="nav-aba">{a.title || enderecoCurto(a.url) || "Nova aba"}</span>
-              <button className="term-x" title="Fechar aba" aria-label="Fechar aba" onClick={(e) => { e.stopPropagation(); pedir("fechar-aba", { valor: a.tabId }); }}><X size={11} /></button>
+            <div key={a.id} className={`term-tab ${a.ativa ? "sel" : ""}`} title={a.url} onClick={() => !a.ativa && pedir("aba", a.id)}>
+              <span className="nav-aba">{a.titulo || enderecoCurto(a.url) || "Nova aba"}</span>
+              <button className="term-x" title="Fechar aba" aria-label="Fechar aba" onClick={(e) => { e.stopPropagation(); pedir("fechar-aba", a.id); }}><X size={11} /></button>
             </div>
           ))}
         </div>
       )}
-      {erro && <div className="nav-aviso ruim" role="alert"><AlertTriangle size={13} /> <span>{erro}</span><button className="icon-btn sm" title="Fechar aviso" onClick={() => setErro("")}><X size={12} /></button></div>}
-      <div ref={area} className="nav-area"
-        onPointerDown={aoApertar} onPointerMove={aoMover} onPointerUp={aoSoltar} onPointerCancel={aoSoltar} onWheel={aoRolar} onContextMenu={(e) => e.preventDefault()}>
-        <img ref={img} alt="" draggable={false} style={estado === "aberto" && url !== "about:blank" ? undefined : { visibility: "hidden" }} />
-        <textarea ref={campo} className="nav-campo" aria-label="Página do navegador" autoComplete="off" autoCapitalize="off" spellCheck={false}
-          onKeyDown={aoTeclar}
-          onInput={(e) => { if (!(e.nativeEvent as InputEvent).isComposing) esvaziar(); }} onCompositionEnd={esvaziar}
-          onPaste={(e) => { e.preventDefault(); escrever(e.clipboardData.getData("text/plain")); }} />
-        {travado && <div className="nav-trava" title="Use Assumir controle para mexer na página" onPointerDown={(e) => { e.preventDefault(); e.stopPropagation(); }} onWheel={(e) => e.stopPropagation()} />}
-        {estado === "abrindo" && <div className="nav-vazio"><Loader2 size={16} className="spin" /> Abrindo o navegador…</div>}
-        {estado === "aberto" && url === "about:blank" && !carregando && <div className="nav-vazio"><Globe size={16} /> Digite um endereço acima</div>}
-        {estado === "fechou" && <div className="nav-vazio"><span>O navegador está fechado.</span><button className="btn sm" onPointerDown={(e) => e.stopPropagation()} onClick={() => setVez((n) => n + 1)}>Abrir de novo</button></div>}
+      {aviso && <div className={`nav-aviso ${aviso.ruim ? "ruim" : ""}`} role={aviso.ruim ? "alert" : "status"}>{aviso.ruim ? <AlertTriangle size={13} /> : <CheckCircle2 size={13} />} <span>{aviso.texto}</span><button className="icon-btn sm" title="Fechar aviso" onClick={() => setAviso(null)}><X size={12} /></button></div>}
+      <div ref={area} className="nav-area">
+        {situacao !== "aberto" ? (
+          <div className="nav-vazio"><span>{situacao === "outra" ? "O navegador deste projeto está à vista em outra conversa." : "O navegador está fechado."}</span><button className="btn sm" onClick={() => setVez((n) => n + 1)}>{situacao === "outra" ? "Mostrar aqui" : "Abrir de novo"}</button></div>
+        ) : vazia && (atual?.carregando || !atual ? <div className="nav-vazio"><Loader2 size={16} className="spin" /> Abrindo…</div> : <div className="nav-vazio"><Globe size={16} /> Digite um endereço acima</div>)}
       </div>
     </aside>
   );
 }
 
-const ETAPA = { motor: "Baixando o motor", chrome: "Baixando o Chrome", abrindo: "Instalando" };
-
-/** Extensões › Navegador: baixar ou remover. */
+/** Extensões › Navegador. Já vem com o Koda: aqui só se liga e desliga. */
 export function AbaNavegador() {
-  const { info, progresso: p, baixando, erro } = useNavegador();
-  const [remover, setRemover] = useState(false);
-  useEffect(() => { atualizarInfo(); }, []);
-  const pct = p?.total ? Math.floor((p.baixado / p.total) * 100) : null;
+  const ligado = useNavegadorLigado(), agentes = useAgentesLigados();
   return (
     <div className="nav-cartao">
       <div className="ext-card-head">
         <div className="ext-icon"><Globe size={16} /></div>
         <div className="ext-main">
           <div className="ext-name">Navegador integrado</div>
-          <div className="ext-meta">
-            {info?.pronto ? <span className="installed"><CheckCircle2 size={13} /> Instalado</span> : <span className="muted">Opcional</span>}
-            {!!info?.tamanho && <span className="muted">{mega(info.tamanho)} em disco</span>}
-            {info?.chromeVersao && <span className="muted">Chrome {info.chromeVersao}</span>}
-          </div>
+          <div className="ext-meta"><span className="muted">Já vem com o Koda, sem download</span></div>
         </div>
       </div>
       <p>Mostra sites e o que você está desenvolvendo ao lado da conversa. Abra pelo globo no topo da conversa.</p>
       <ul>
-        <li>{info?.chromeDoSistema ? "Usa o Chrome que você já tem: baixa só o motor, 26 MB." : "Baixa cerca de 160 MB e ocupa uns 320 MB."}</li>
         <li>Cada projeto tem o próprio navegador. Os logins ficam salvos neste computador, separados do seu navegador de sempre.</li>
         <li>Gasta memória só enquanto está aberto.</li>
       </ul>
-      {info?.pronto && (
+      <label className="nav-opcao">
+        <input type="checkbox" checked={ligado} onChange={(e) => ligarNavegadorIntegrado(e.target.checked)} />
+        <span>Usar o navegador integrado<small>Desligado, o globo some das conversas e os agentes não têm navegador.</small></span>
+      </label>
+      {ligado && (
         <label className="nav-opcao">
-          <input type="checkbox" checked={agentesLigados()} onChange={(e) => ligarAgentes(e.target.checked)} />
+          <input type="checkbox" checked={agentes} onChange={(e) => ligarAgentes(e.target.checked)} />
           <span>Os agentes podem usar<small>Claude, Codex e OpenCode. Cada site novo pede a sua permissão; só o que roda neste computador já começa liberado. Vale a partir da próxima vez que o agente iniciar.</small></span>
         </label>
       )}
-      {erro && <div className="nav-aviso ruim" role="alert"><AlertTriangle size={13} /> <span>{erro}</span></div>}
-      {info && !info.suportado && <p className="muted">Ainda não há versão para este sistema.</p>}
-      {baixando && <div className="nav-baixando" role="status">
-        <div className="atu-barra"><span style={{ width: `${p?.etapa === "abrindo" ? 100 : pct ?? 0}%` }} /></div>
-        <span className="muted">{p ? ETAPA[p.etapa] : "Começando"}{pct != null ? ` · ${pct}%` : "…"}</span>
-      </div>}
-      <div className="nav-acoes">
-        {baixando ? <button className="btn" onClick={() => cancelarDownload()}>Cancelar</button>
-          : remover ? <>
-            <span className="grow">Remover o navegador?</span>
-            <button className="btn" onClick={() => setRemover(false)}>Cancelar</button>
-            {!!info?.perfis && <button className="btn danger" onClick={() => { setRemover(false); removerNavegador(true); }}>Remover e apagar logins</button>}
-            <button className="btn danger" onClick={() => { setRemover(false); removerNavegador(false); }}>Remover{info?.perfis ? " e manter logins" : ""}</button>
-          </> : info?.pronto ? <>
-            <button className="btn" title="Baixa de novo a versão mais recente" onClick={baixarNavegador}><RotateCw size={13} /> Atualizar</button>
-            <button className="btn danger" onClick={() => setRemover(true)}><Trash2 size={13} /> Remover</button>
-          </> : info?.suportado && <button className="btn primary" onClick={baixarNavegador}><Download size={13} /> Baixar</button>}
-      </div>
     </div>
   );
 }

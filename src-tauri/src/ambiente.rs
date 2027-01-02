@@ -136,7 +136,11 @@ fn e_do_koda(url: &tauri::Url) -> bool {
 /// Rede de segurança do `src/abrir.ts`: pega o que não passa pelo clique, como o menu do botão direito.
 pub fn so_o_koda<R: tauri::Runtime>() -> tauri::plugin::TauriPlugin<R> {
     tauri::plugin::Builder::new("so-o-koda")
-        .on_navigation(|_, url| {
+        .on_navigation(|w, url| {
+            // O navegador integrado tem as próprias regras (navegador.rs).
+            if crate::navegador::e_pagina(w.label()) {
+                return true;
+            }
             let fica = e_do_koda(url);
             if !fica && matches!(url.scheme(), "http" | "https") && url.host_str() != Some("tauri.localhost") {
                 tauri::async_runtime::spawn(abrir_fora(url.to_string()));

@@ -1,5 +1,7 @@
 # 030 · Navegador integrado (opcional)
 
+> O motor mudou em specs/032: a página agora é nativa e não há download.
+
 Pedido do dono: um navegador leve dentro do Koda, que a pessoa baixa ou não, e que os agentes também possam usar.
 
 ## Parte 1: o painel (esta entrega)
